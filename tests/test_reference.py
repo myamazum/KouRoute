@@ -68,6 +68,15 @@ class CommandTests(unittest.TestCase):
         board = BOARD.replace('(31 "B.Cu"', '(1 "In1.Cu" signal) (31 "B.Cu"')
         self.assertIn("adjacent", self.check(2, board)["error"])
 
+    def test_reordered_segments(self):
+        # Both segments are equally close to the edge. The reported point must be stable.
+        def segment(x):
+            return (f'(segment (start {x} 3) (end {x} 7) (width 0.2) '
+                    '(layer "F.Cu") (net "/SIG"))')
+        s = BOARD.replace('(net "/SIG")', '(net "/unused")')[:-1]
+        self.assertEqual(self.check(0, s + segment(2) + segment(8) + ")"),
+                         self.check(0, s + segment(8) + segment(2) + ")"))
+
     def test_bad_arguments(self):
         for extra in (["--net", "/SIG"], ["--net", "GND"], ["--net", "SIG"],
                       ["--margin-mm", "nan"], ["--margin-mm", "-1"]):

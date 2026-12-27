@@ -62,7 +62,9 @@ def _reference(board, rule, errors):
     lines = {n: [] for n in rule["nets"]}
     widths = {n: [] for n in rule["nets"]} if rule.get("cover_width") else None
     for signal in rule["nets"]:
-        tracks = [t for t in board.tracks if t.net == signal]
+        # KiCad can reorder segments on save. Stabilize sums and ties for the closest point.
+        tracks = sorted((t for t in board.tracks if t.net == signal),
+                        key=lambda t: (t.layer or "", t.pts, t.size))
         vias = sum(t.via for t in tracks)
         total = off = void = 0.0
         for t in tracks:
