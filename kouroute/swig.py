@@ -9,7 +9,8 @@ import os
 import re
 import sys
 
-ERROR = re.compile(r";\s*(?:Severity:\s*)?error\b")      # KiCad 7: "; Severity: error", later versions: "; error"
+# KiCad 7: "; Severity: error", later versions: "; error"
+SEVERITY = re.compile(r";\s*(?:Severity:\s*)?(error|warning|exclusion)\b")
 ESCAPES = {"slash": "/", "backslash": "\\", "lt": "<", "gt": ">", "colon": ":", "dblquote": '"', "quote": "'",
            "bar": "|", "comma": ",", "dollar": "$", "space": " ", "tab": "\t", "return": "\n", "brace": "{"}
 ITEM = re.compile(r"@\(([-\d.]+) mm, ([-\d.]+) mm\): (.*)")
@@ -17,14 +18,32 @@ ITEM = re.compile(r"@\(([-\d.]+) mm, ([-\d.]+) mm\): (.*)")
 
 def parse(text):
     """KiCad's text report -> {"violations": [...], "unconnected_items": [...]}"""
-    if "** Drc report" not in text or "unconnected pads **" not in text:
-        sys.exit("cannot read KiCad's DRC report; this KiCad version is not supported")
+    bad = "cannot read KiCad's DRC report"
+    if "** Drc report" not in text or not text.rstrip().endswith("** End of Report **"):
+        sys.exit(bad + ": incomplete or unsupported report")
     out = {"violations": [], "unconnected_items": []}
-    for blk in re.split(r"\n(?=\[)", text):
-        if blk.startswith("["):
-            v = {"type": blk[1:blk.find("]")], "severity": "error" if ERROR.search(blk) else "warning",
+    remaining, section = {}, None
+    for blk in re.split(r"\n(?=\[|\*\* )", text):
+        if blk.startswith("** "):
+            header = re.match(r"\*\* Found (\d+) (.+?) \*\*", blk)
+            section = header.group(2) if header else None
+            if header:
+                if section in remaining:
+                    sys.exit(bad + ": duplicate section " + section)
+                remaining[section] = int(header.group(1))
+        elif blk.startswith("["):
+            rule = re.match(r"\[([^\]\n]+)\]:", blk)
+            severity = SEVERITY.search(blk.partition("\n")[2])
+            if not rule or not severity or section is None:
+                sys.exit(bad + ": invalid violation")
+            if (section == "unconnected pads") != (rule.group(1) == "unconnected_items"):
+                sys.exit(bad + ": inconsistent unconnected item")
+            remaining[section] -= 1
+            v = {"type": rule.group(1), "severity": severity.group(1),
                  "items": [{"uuid": "", "description": d, "pos": {"x": float(x), "y": float(y)}} for x, y, d in ITEM.findall(blk)]}
             out["unconnected_items" if v["type"] == "unconnected_items" else "violations"].append(v)
+    if not {"DRC violations", "unconnected pads"} <= remaining.keys() or any(remaining.values()):
+        sys.exit(bad + ": missing section or inconsistent counts")
     return out
 
 

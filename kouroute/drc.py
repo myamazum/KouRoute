@@ -95,6 +95,9 @@ def read(rep):
     bad = "cannot read KiCad's DRC report"
     if not isinstance(rep, dict) or not all(isinstance(rep.get(k), list) for k in ("violations", "unconnected_items")):
         raise KiCadError(bad + ": expected lists of violations and unconnected items")
+    # summary() counts open connections by type, not by the list they came from.
+    if any(not isinstance(v, dict) or v.get("type") != "unconnected_items" for v in rep["unconnected_items"]):
+        raise KiCadError(bad + ": invalid unconnected item")
     out = []
     for v in rep["violations"] + rep["unconnected_items"]:
         if not isinstance(v, dict) or not isinstance(v.get("excluded", False), bool):

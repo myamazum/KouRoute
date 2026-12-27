@@ -100,13 +100,29 @@ REPORT = """** Drc report for board.kicad_pcb **
 
 
 def test_reports():
+    empty = """** Drc report for board.kicad_pcb **
+** Found 0 DRC violations **
+** Found 0 unconnected pads **
+** End of Report **
+"""
+    assert not drc.read(swig.parse(empty))
     for word in ("Severity: ", ""):                 # KiCad 7, KiCad 8 and 9
-        rep = swig.parse(REPORT % ((word,) * 3))
+        text = REPORT % ((word,) * 3)
+        rep = swig.parse(text)
         vio = drc.read(json.loads(json.dumps(rep)))
         s = drc.summary(vio)
         assert (s["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"]) == (1, 1, 0, 1), s
         assert drc.spots(vio) == [(7.0, 8.0), (9.0, 8.0)]
         assert [swig.net_of(i["description"]) for v in rep["violations"] for i in v["items"]] == ["DATA[0]", "/A/B", "GND"]
+        for bad in (text.split("[unconnected_items]")[0], text.split("** End")[0],
+                    text.replace("Found 2 DRC", "Found 1 DRC"), text.replace("Found 1 unconnected", "Found 2 unconnected"),
+                    text.replace("[unconnected_items]", "[open]"), text.replace("; " + word + "error", "")):
+            try:
+                swig.parse(bad)
+            except SystemExit as e:
+                assert "cannot read" in str(e)
+            else:
+                raise AssertionError(bad)
     assert swig.report_name("/BUS{slash}A{unknown}") == "/BUS/A{unknown}"
 
 
@@ -132,7 +148,10 @@ def test_check(tmp):
     for kind in ("cli", "pcbnew"):
         tool.kind, tool.cmd = kind, [kind]
         assert check(sample()) == [{"type": "clearance", "error": True, "items": []}]
-        for text, code in [(sample(), 5), (None, 0), ("{", 0), ("[]", 0), (sample(severity=None), 0),
+        missing = '{"violations": [], "unconnected_items": [{"type": "unconnected_items", "severity": "error"}]}'
+        assert drc.summary(check(missing))["unconnected"] == 1
+        wrong_type = missing.replace('"type": "unconnected_items"', '"type": "open"')
+        for text, code in [(wrong_type, 0), (sample(), 5), (None, 0), ("{", 0), ("[]", 0), (sample(severity=None), 0),
                            (sample(type=[]), 0), (sample(items=[None]), 0), (sample(items=[{"pos": {"x": 0}}]), 0)]:
             try:
                 check(text, code)
