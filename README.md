@@ -116,6 +116,8 @@ python3 kouroute route examples/demo_4layer.kicad_pcb -c examples/demo_4layer.js
 | `demo_4layer_routed_result.json` | 未接続、エラー、線、ビアの数 |
 | `demo_4layer_routed_kouroute/` | 途中のファイルと記録（消してよい） |
 
+`_result.json` の `net_stats` に、ネットごとの配線の本数（`tracks`）、ビア数（`vias`）、配線長の合計（`length_mm`）、最小配線幅（`min_width_mm`）を記録します。配線長には既設配線とパッド内の線も含め、円弧は折れ線で近似します。ビアの深さやゾーンは含めません。線のないネットの最小幅は `null` です。
+
 未接続と配線のエラーが0なら終了コードは0、残れば1です。
 
 ### 自分の基板で使うとき

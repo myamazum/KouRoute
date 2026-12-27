@@ -116,6 +116,8 @@ The input board is never changed. The demo boards are made-up circuits drawn by 
 | `demo_4layer_routed_result.json` | open connections, errors, track and via counts |
 | `demo_4layer_routed_kouroute/` | intermediate files and logs; safe to delete |
 
+In `_result.json`, `net_stats` gives the number of tracks and vias (`tracks`, `vias`), total centreline length (`length_mm`) and minimum track width (`min_width_mm`) for each net. Length includes existing tracks and portions inside pads. Arcs are approximated by line segments. Via depth and zones are excluded. The minimum width is `null` for nets without tracks.
+
 The exit code is 0 when nothing is open and there is no routing error, otherwise 1.
 
 ### For your own board

@@ -8,6 +8,7 @@ pfr: src/pfr.c
 test: pfr
 	$(PYTHON) tests/test_board.py
 	$(PYTHON) tests/test_pfr.py
+	$(PYTHON) tests/test_stats.py
 
 clean:
 	rm -f pfr

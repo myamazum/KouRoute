@@ -13,6 +13,7 @@ from .drc import KiCad
 from .export_grid import export, split_layers
 from .render import render
 from .routes import read_routes
+from .stats import net_stats
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -134,12 +135,14 @@ def cmd_route(a):
     board.save(out)
     copy_rules(src, out)
     s = drc.summary(kicad.check(out, stem + "_drc.json", save=True))
-    s.update(tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
+    board = Board(out)  # measure the board saved by KiCad
+    s.update(tracks=count(board, False), vias=count(board, True), net_stats=net_stats(board),
+             version=__version__, kicad=kicad.version,
              seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
     with open(stem + "_result.json", "w") as f:
         json.dump(s, f, indent=1)
     if not a.no_render:
-        render(Board(out), stem + ".svg")
+        render(board, stem + ".svg")
     print("\n%s\n  open connections %d (was %d), routing errors %d, other errors %d, warnings %d\n  tracks %d, vias %d, %.0f s"
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
     return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1
