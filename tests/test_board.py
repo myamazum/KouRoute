@@ -1,8 +1,10 @@
 """Checks reading and writing boards in the styles of KiCad 7, 10 and 11, and both kinds of DRC report.  Needs no KiCad."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -108,8 +110,41 @@ def test_reports():
     assert swig.report_name("/BUS{slash}A{unknown}") == "/BUS/A{unknown}"
 
 
+def test_check(tmp):
+    tool = drc.KiCad.__new__(drc.KiCad)              # no discovery or KiCad installation needed
+    report = os.path.join(tmp, "drc.json")
+
+    def sample(**fields):
+        entry = {"type": "clearance", "severity": "error", **fields}
+        return json.dumps({"violations": [entry, {"excluded": True}, {"severity": "exclusion"}], "unconnected_items": []})
+
+    def check(text, status=0):
+        def run(cmd):
+            assert not os.path.exists(report)       # a stale report must not count
+            if text is not None:
+                with open(report, "w") as f:
+                    f.write(text)
+            return subprocess.CompletedProcess(cmd, status, "", "check failed" if status else "")
+
+        with patch.object(drc, "run", run):
+            return tool.check("board.kicad_pcb", report)
+
+    for kind in ("cli", "pcbnew"):
+        tool.kind, tool.cmd = kind, [kind]
+        assert check(sample()) == [{"type": "clearance", "error": True, "items": []}]
+        for text, code in [(sample(), 5), (None, 0), ("{", 0), ("[]", 0), (sample(severity=None), 0),
+                           (sample(type=[]), 0), (sample(items=[None]), 0), (sample(items=[{"pos": {"x": 0}}]), 0)]:
+            try:
+                check(text, code)
+            except drc.KiCadError as e:
+                assert not code or ("exit 5" in str(e) and "check failed" in str(e))
+            else:
+                raise AssertionError((kind, text, code))
+
+
 with tempfile.TemporaryDirectory() as tmp:
     for args in boards(tmp):
         test_board(*args)
+    test_check(tmp)
 test_reports()
 print("ok: boards of KiCad 7, 10 and 11, DRC reports")
