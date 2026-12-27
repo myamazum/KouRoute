@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, clean, config, drc
+from . import __version__, clean, config, drc, reroute
 from .board import Board, BoardError
 from .drc import KiCad
 from .export_grid import export, split_layers
@@ -68,7 +68,10 @@ def cmd_route(a):
         sys.exit("the output must not overwrite the input board")
     stem, t0 = os.path.splitext(out)[0], time.time()
     work = os.path.abspath(a.work or stem + "_kouroute")
-    os.makedirs(work, exist_ok=True)
+    selected = set(a.reroute_net)
+    if selected and (os.path.lexists(out) or any(os.path.lexists(stem + ext) for ext in
+                                                (".kicad_pro", ".kicad_dru", "_result.json", "_drc.json", ".svg"))):
+        sys.exit("--reroute-net requires a new output board and project name")
 
     def w(name):
         return os.path.join(work, name)
@@ -83,14 +86,21 @@ def cmd_route(a):
     board = Board(src)
     if not board.rules.found:
         print("    note: no .kicad_pro next to the board, so KiCad's default design rules are used")
-    if not a.keep_tracks:
-        board.tracks = []
-    add_planes(board, cfg)
+    if selected:
+        before = reroute.prepare(board, selected, cfg)
+        print("    reroute %s, retaining %d tracks and vias" % (sorted(selected), len(before)))
+    else:
+        if not a.keep_tracks:
+            board.tracks = []
+        add_planes(board, cfg)
+    os.makedirs(work, exist_ok=not selected)
     start = w("start.kicad_pcb")
     board.save(start)
     copy_rules(src, start)
     base = drc.summary(kicad.check(start, w("start_drc.json"), save=True))
     board = Board(start)                            # now with filled planes
+    if selected:
+        reroute.verify(board, selected, before)
     fixed = {t.uid for t in board.tracks}
     print("  open connections %d, errors before routing %d" % (base["unconnected"], base["routing_errors"] + base["other_errors"]))
     best, radius, history = None, float(cfg["ripup_mm"]), []
@@ -100,7 +110,7 @@ def cmd_route(a):
         if c >= 3:                                  # plain rerouting got stuck: make room around the open pads
             clean.ripup(board, best["open"], radius, sorted(cfg["planes"]), fixed)
         g = w("c%d_grid" % c)
-        info = export(board, g, cfg, c > 1)
+        info = export(board, g, cfg, c > 1, only_nets=selected or None)
         if info["nets"]:
             args = [pfr, g, w("c%d_routes.txt" % c), "--iters", r["iterations"], "--time", r["time_limit_s"], "--pf", r["pf_start"],
                     "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
@@ -125,7 +135,7 @@ def cmd_route(a):
         if best["unconnected"] == 0:
             break
     print("finish")
-    for p in cfg["pours"]:
+    for p in ([] if selected else cfg["pours"]):
         for name in p["layers"]:
             board.add_zone(p["net"], board.layer(name), p.get("clearance", 0.2), p.get("min_width", 0.2), p.get("priority", 0),
                            p.get("pads", "thermal"))
@@ -136,6 +146,9 @@ def cmd_route(a):
     s = drc.summary(kicad.check(out, stem + "_drc.json", save=True))
     s.update(tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
              seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
+    if selected:
+        reroute.verify(Board(out), selected, before)
+        s.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before))
     with open(stem + "_result.json", "w") as f:
         json.dump(s, f, indent=1)
     if not a.no_render:
@@ -159,7 +172,10 @@ def main(argv=None):
     r.add_argument("-c", "--config", help="settings file (JSON)")
     r.add_argument("-o", "--output", help="routed board; default BOARD_routed.kicad_pcb")
     r.add_argument("--work", help="folder for intermediate files")
-    r.add_argument("--keep-tracks", action="store_true", help="keep the tracks and vias already on the board as fixed copper")
+    mode = r.add_mutually_exclusive_group()
+    mode.add_argument("--reroute-net", action="append", default=[], metavar="NAME",
+                      help="reroute only this exact signal net, keeping locked copper (repeat for more nets)")
+    mode.add_argument("--keep-tracks", action="store_true", help="keep the tracks and vias already on the board as fixed copper")
     r.add_argument("--no-render", action="store_true", help="do not draw the SVG")
     r.add_argument("-v", "--verbose", action="store_true", help="show every iteration of the router")
     d = sub.add_parser("drc", help="run KiCad's DRC and print a summary")
@@ -177,5 +193,5 @@ def main(argv=None):
         else:
             render(Board(a.board), a.svg, a.title)
         return 0
-    except (config.ConfigError, BoardError, drc.KiCadError, OSError) as e:
+    except (config.ConfigError, BoardError, drc.KiCadError, reroute.RerouteError, OSError) as e:
         sys.exit(str(e))

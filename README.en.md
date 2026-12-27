@@ -137,6 +137,17 @@ python3 kouroute route YOUR_BOARD.kicad_pcb -c YOUR_SETTINGS.json
 - **Settings file**: with four or more layers and a plane such as GND, name that net and its layer (see Settings below). For a two-layer board you can leave out `-c` and what follows.
 - **Tracks you have already drawn** are removed and routed again. Add `--keep-tracks` to keep them.
 
+To reroute specific nets on a routed board, use their exact names including the sheet path.
+
+```sh
+python3 kouroute route board.kicad_pcb -c settings.json --reroute-net /RX --reroute-net /TX -o trial.kicad_pcb
+```
+
+Lock any sections you want to keep in KiCad. KouRoute removes all unlocked tracks and vias on the named nets and routes only those nets. After saving, it checks the IDs, geometry, net names and lock states of the retained tracks and vias.
+
+- Each net needs at least two copper pads and an unlocked track or arc. Nets with grouped or length-tuned tracks, zones, copper drawings or entries in `planes`, `pours` or `skip_nets` cannot be selected.
+- Use a new output name and working directory. Omit `--keep-tracks`. KiCad refills existing zones. No new planes or pours are added. DRC still covers the entire board, including open connections on other nets.
+
 Open the resulting `YOUR_BOARD_routed.kicad_pcb` in KiCad and look at it.
 
 Other commands:

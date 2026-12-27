@@ -118,7 +118,7 @@ def split_layers(board, cfg):
     return layers, planes
 
 
-def export(b, out_dir, cfg, retry=False):
+def export(b, out_dir, cfg, retry=False, *, only_nets=None):
     """-> what import_routes needs: grid origin, layers, nets"""
     rules = Rules(b, cfg, retry)
     layers, planes = split_layers(b, cfg)
@@ -133,6 +133,10 @@ def export(b, out_dir, cfg, retry=False):
         if p.net:
             count[p.net] = count.get(p.net, 0) + 1
     todo = {n for n, c in count.items() if (c > 1 or n in planes) and not matches(n, cfg["skip_nets"])}
+    if only_nets is not None:
+        if not only_nets <= todo:
+            raise SystemExit("cannot route selected nets: %s" % sorted(only_nets - todo))
+        todo &= only_nets
     if not todo:
         raise SystemExit("nothing to route: no net has two pads")
     rs = [rules(n) for n in todo]
