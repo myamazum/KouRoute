@@ -4,7 +4,9 @@ from collections import defaultdict
 
 
 def net_stats(board):
-    """Centreline lengths in mm, using Board's polylines for arcs. No vertical length."""
+    """Include nets with pads or tracks. Group unassigned tracks and vias under the empty key.
+    Lengths use Board's polylines for arcs and omit vertical travel.
+    """
     groups = defaultdict(list)
     for pad in board.pads:
         if pad.net:
