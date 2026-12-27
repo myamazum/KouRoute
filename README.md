@@ -165,6 +165,21 @@ python3 kouroute render BOARD.kicad_pcb OUT.svg   # 図だけ
 - `net_rules`: ネットごとの太さや間隔。`retry_width` は、太い線で届かなかった所を細く引き直すときの幅
 - `pours`: 配線のあとに流し込むゾーン
 
+## 隣接する基準面の確認（任意）
+
+KiCadでゾーンを再充填して保存した基板を読み、信号線の幅全体が隣接層の銅箔に収まるか調べます。基板は変更しません。この検査だけに Shapely 2.x（GEOS 3.10以上）が必要です。
+
+```sh
+python3 -m pip install 'shapely>=2,<3'
+python3 -m kouroute.reference BOARD.kicad_pcb --layer F.Cu --plane In1.Cu --reference GND --net CLK --margin-mm 0.1
+```
+
+ネット名は完全一致で指定し、複数なら `--net` を繰り返します。信号線はネットごとに一つの連続した銅箔の上を通り、中心線から銅箔の縁や穴までの距離が、配線幅の半分と `--margin-mm`（既定値0）の大きい方以上であることを求めます。指定層以外の配線や信号ビアがある場合は不合格です。
+
+結果はJSONで出ます。`percent` は中心線の被覆率です。100%でも線幅が収まらない場合があります。各ネットの `plane.min_margin_mm` は中心線からの最小距離、`plane.margin_violation_mm` は指定層内で条件を満たさない部分の長さです。終了コードは合格が0、違反が1、入力不備や未充填などで検査できない場合が2です。
+
+保存済みのゾーンのみを使い、円弧は折れ線で近似し、ドリル穴は全層を貫通すると仮定します。充填情報の鮮度、電気的な接続、帰路電流の分布、インピーダンスは判定できません。
+
 ## 仕組み
 
 ![繰り返しで重なりが消えていく様子](docs/images/negotiation.svg)

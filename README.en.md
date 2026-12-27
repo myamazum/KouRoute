@@ -165,6 +165,21 @@ These three cover most boards; all keys are in [docs/settings.md](docs/settings.
 - `net_rules`: width and spacing per net; `retry_width` is used where the full width could not get through
 - `pours`: zones added after routing
 
+## Check an adjacent reference plane (optional)
+
+Refill zones and save the board in KiCad. This read-only check uses saved fills to test whether the adjacent reference copper covers the full trace width. Only this command requires Shapely 2.x with GEOS 3.10 or later.
+
+```sh
+python3 -m pip install 'shapely>=2,<3'
+python3 -m kouroute.reference BOARD.kicad_pcb --layer F.Cu --plane In1.Cu --reference GND --net CLK --margin-mm 0.1
+```
+
+Repeat `--net` for additional exact net names. Each signal must lie over one connected region of copper. The centreline distance to each edge or hole must be at least half the local width or `--margin-mm` (default 0), whichever is greater. Signal vias and traces on other layers fail this single-layer check.
+
+In the JSON output, `percent` measures centreline coverage. Even 100% can leave a trace edge uncovered. Each net reports its minimum centreline distance as `plane.min_margin_mm` and the affected length on the chosen layer as `plane.margin_violation_mm`. Exit codes are 0 for a pass, 1 for violations and 2 for invalid input or missing data such as zone fills.
+
+The calculation uses saved zone fills only, approximates arcs with polylines and treats all drills as through holes. It cannot determine whether fills are current, check electrical connectivity or predict return currents or impedance.
+
 ## How it works
 
 ![Overlaps disappear over the iterations](docs/images/negotiation.svg)
