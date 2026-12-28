@@ -70,7 +70,7 @@ Invalid-input tests intentionally print `failed` or `rejected`. Check for both e
 
 1. Stage only the files intended for publication. Run the commands below. Set `BASE` to a local branch or commit ID, or omit it to skip checking history.
 2. The [checker](../tests/check_release.py) scans the Git index and optionally each revision in `BASE..HEAD` for generated files, binaries, local absolute paths, private keys and some token formats. It checks local Markdown links, matching command examples in paired guides, and shell and JSON syntax in the index. Check external URLs and run the examples separately.
-3. Read the diff and review commit history. Customer designs, net names, coordinates, personal information, distribution terms and commit authors need human review. Reports and `selected/` contain design data. Inspect them before sharing.
+3. Read the diff and review commit history. When merging upstream updates, retain both the original and fork-contribution copyright notices and the MIT permission text in [LICENSE](../LICENSE), as well as the [credits for external software and board examples](../THIRD_PARTY.md). Customer designs, net names, coordinates, personal information, distribution terms and commit authors need human review. Reports and `selected/` contain design data. Inspect them before sharing.
 4. Repeat the checks after committing, and run the full suite from a clean tree. When upgrading KRT, review [source and license](../THIRD_PARTY.md), archive size and SHA-256, command arguments, output schema and platform support. Update the checks and documentation together.
 
 ```sh

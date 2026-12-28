@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [コマンド一覧](docs/commands.ja.md) · [開発と検証](docs/development.ja.md) · [ライセンスと外部ツール](THIRD_PARTY.md)
 
-このリポジトリの `dev/all` は、[こうへい氏のKouRoute 0.5.0](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad) をもとにした開発版です。KiCadで部品を配置した基板を **KiCadRoutingTools（KRT）で配線** し、候補ごとにKiCadの設計規則と、設計者が指定した条件を確認します。配線済みの基板では、残す配線を決めて一部だけを引き直せます。
+このリポジトリの `dev/all` は、[こうへい氏のKouRoute 0.5.0](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad) をもとに Mitsuhiro Yamazumi が機能を追加した開発版です。KiCadで部品を配置した基板を **KiCadRoutingTools（KRT）で配線** し、候補ごとにKiCadの設計規則と、設計者が指定した条件を確認します。配線済みの基板では、残す配線を決めて一部だけを引き直せます。
 
 たとえばモータと受光回路を同じ基板に載せる場合、モータの配線を固定し、センサ信号とモータ配線の最小間隔を指定できます。KiCadの設計ルールチェック（DRC）を通過したあとも、信号線の幅全体が隣接層のGND銅箔に収まるかを調べられます。ここで評価するのは配線の形状です。ノイズ、インピーダンス、許容電流は別途評価してください。
 
@@ -61,4 +61,4 @@ python -m kouroute revise "$D/gap.kicad_pcb" -c "$D/plan.json" --policy "$D/poli
 
 ## 開発と配布
 
-[検証手順と実装の構成](docs/development.ja.md)に、ローカル試験、入力データの扱い、公開前の確認方法をまとめています。ソースコードのライセンスは[MIT](LICENSE)です。[外部ソフトウェアと基板例の出典](THIRD_PARTY.md)も確認してください。KiCadとKRTの実行ファイルは同梱していません。
+[検証手順と実装の構成](docs/development.ja.md)に、ローカル試験、入力データの扱い、公開前の確認方法をまとめています。ソースコードのライセンスは[MIT](LICENSE)です。上流の原著作物に対するこうへい（Kouhei）氏の著作権表示を保持し、このフォーク独自の追加・改修部分については Mitsuhiro Yamazumi を併記しています。[著作権表示の範囲、外部ソフトウェアと基板例の出典](THIRD_PARTY.md)も確認してください。KiCadとKRTの実行ファイルは同梱していません。

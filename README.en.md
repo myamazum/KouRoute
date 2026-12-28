@@ -2,7 +2,7 @@
 
 [日本語](README.md) · [Command reference](docs/commands.en.md) · [Development and tests](docs/development.en.md) · [Credits and licenses](THIRD_PARTY.md)
 
-The `dev/all` branch builds on [KouRoute 0.5.0 by Kouhei](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad). Use **KiCadRoutingTools (KRT)** to route a placed board. KouRoute checks each candidate against the original project rules and the limits you specify. On an already routed board, you can retain existing copper and reroute selected sections.
+Mitsuhiro Yamazumi develops the `dev/all` fork based on [KouRoute 0.5.0 by Kouhei](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad). Use **KiCadRoutingTools (KRT)** to route a placed board. KouRoute checks each candidate against the original project rules and the limits you specify. On an already routed board, you can retain existing copper and reroute selected sections.
 
 For example, you can keep a motor trace fixed, set a minimum separation from a sensor signal, then check whether adjacent ground copper covers the full signal width. These geometry checks complement KiCad's design rule check (DRC). Noise, impedance and current capacity require separate evaluation.
 
@@ -61,4 +61,4 @@ For the built-in router (PFR) and placer (KPL) alone, follow the [installation g
 
 ## Development and distribution
 
-[Development and tests](docs/development.en.md) describes the implementation, local tests and release checks. The source is distributed under the [MIT license](LICENSE). See [credits for external software and board examples](THIRD_PARTY.md). The distribution excludes KiCad and KRT binaries.
+[Development and tests](docs/development.en.md) describes the implementation, local tests and release checks. The source is distributed under the [MIT license](LICENSE). The copyright notices identify Kouhei for the original work and Mitsuhiro Yamazumi for the original contributions to this fork. See [copyright notices, credits for external software and board examples](THIRD_PARTY.md). The distribution excludes KiCad and KRT binaries.
