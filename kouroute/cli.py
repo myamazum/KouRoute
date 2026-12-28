@@ -6,8 +6,10 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
+from pathlib import Path
 
-from . import __version__, clean, config, drc, reroute
+from . import __version__, clean, config, drc, reroute, output
 from .board import Board, BoardError
 from .drc import KiCad
 from .export_grid import export, split_layers
@@ -61,16 +63,17 @@ def add_planes(board, cfg):
 
 def cmd_route(a):
     cfg = config.load(a.config)
-    r, src, pfr, kicad = cfg["router"], os.path.abspath(a.board), binary("pfr"), KiCad()
+    r, src = cfg["router"], os.path.abspath(a.board)
     out = os.path.abspath(a.output or os.path.splitext(src)[0] + "_routed.kicad_pcb")
     if out == src:
         sys.exit("the output must not overwrite the input board")
     stem, t0 = os.path.splitext(out)[0], time.time()
     work = os.path.abspath(a.work or stem + "_kouroute")
     selected = set(a.reroute_net)
-    if selected and (os.path.lexists(out) or any(os.path.lexists(stem + ext) for ext in
-                                                (".kicad_pro", ".kicad_dru", "_result.json", "_drc.json", ".svg"))):
-        sys.exit("--reroute-net requires a new output board and project name")
+    if selected:
+        pcb, directory = output.route_paths(Path(src), out, work)
+        out, work = str(pcb), str(directory)
+    pfr, kicad = binary("pfr"), KiCad()
 
     def w(name):
         return os.path.join(work, name)
@@ -93,6 +96,8 @@ def cmd_route(a):
             board.tracks = []
         add_planes(board, cfg)
     os.makedirs(work, exist_ok=not selected)
+    if selected:
+        output.stage_libraries(Path(src).parent, Path(work))
     start = w("start.kicad_pcb")
     board.save(start)
     copy_rules(src, start)
@@ -138,20 +143,39 @@ def cmd_route(a):
         for name in p["layers"]:
             board.add_zone(p["net"], board.layer(name), p.get("clearance", 0.2), p.get("min_width", 0.2), p.get("priority", 0),
                            p.get("pads", "thermal"))
-    if os.path.dirname(out):
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-    board.save(out)
-    copy_rules(src, out)
-    s = drc.summary(kicad.check(out, stem + "_drc.json", save=True))
-    s.update(tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
-             seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
+    def finish(path):
+        local_stem = os.path.splitext(str(path))[0]
+        board.save(str(path))
+        copy_rules(src, str(path))
+        result = drc.summary(kicad.check(str(path), local_stem + "_drc.json", save=True))
+        saved = Board(str(path))
+        if selected:
+            reroute.verify(saved, selected, before)
+            result.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before))
+        result.update(tracks=count(saved, False), vias=count(saved, True), version=__version__, kicad=kicad.version,
+                      seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
+        with open(local_stem + "_result.json", "w") as f:
+            json.dump(result, f, indent=1)
+        if not a.no_render:
+            render(saved, local_stem + ".svg")
+        return result
+
     if selected:
-        reroute.verify(Board(out), selected, before)
-        s.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before))
-    with open(stem + "_result.json", "w") as f:
-        json.dump(s, f, indent=1)
-    if not a.no_render:
-        render(Board(out), stem + ".svg")
+        # Do not publish anything before checking retained copper in the saved board.
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            temporary = Path(tmp)
+            output.stage_libraries(Path(src).parent, temporary)
+            staged = temporary / Path(out).name
+            s = finish(staged)
+            files = [(staged, Path(out))]
+            for ext in (".kicad_pro", ".kicad_dru", "_drc.json", "_result.json", ".svg"):
+                path = Path(str(staged.with_suffix("")) + ext)
+                if path.is_file():
+                    files.append((path, Path(stem + ext)))
+            output.publish(files)
+    else:
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        s = finish(out)
     print("\n%s\n  open connections %d (was %d), routing errors %d, other errors %d, warnings %d\n  tracks %d, vias %d, %.0f s"
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
     return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1

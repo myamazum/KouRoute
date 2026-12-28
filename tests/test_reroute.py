@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kouroute import clean, cli, config, reroute
@@ -85,6 +87,41 @@ class TestSelection(unittest.TestCase):
                 reroute.verify(self.board((PCB % "").replace(old, new)), {A}, keep)
         with self.assertRaises(ValueError):
             reroute.verify(self.board(PCB % '(via (at 6 6) (size 0.6) (drill 0.3) (uuid g))'), {A}, keep)
+
+    def test_no_output_on_failed_retention(self):
+        self.board()
+        out = self.path.with_name("output.kicad_pcb")
+        work = self.path.with_name("work")
+        def check(board, report, save=False):
+            Path(report).write_text("{}")
+            return []
+        with patch.object(cli, "KiCad", return_value=SimpleNamespace(version="test", check=check)), \
+                patch.object(cli, "export", return_value={"nets": []}), \
+                patch.object(reroute, "verify", side_effect=[None, reroute.RerouteError("retained copper changed")]):
+            with self.assertRaises(SystemExit) as exc:
+                cli.main(["route", str(self.path), "--reroute-net", A, "-o", str(out),
+                          "--work", str(work), "--no-render"])
+        self.assertIn("retained copper changed", str(exc.exception))
+        self.assertFalse(list(self.path.parent.glob("output*")))
+        self.assertTrue((work / "start.kicad_pcb").is_file())
+        self.assertEqual(self.path.read_text(), PCB % "")
+
+    def test_output_conflicts_and_rollback(self):
+        from kouroute import output
+        self.board()
+        out = self.path.with_name("output.kicad_pcb")
+        work = self.path.with_name("work")
+        with self.assertRaisesRegex(Exception, "separate"):
+            output.route_paths(self.path, out, out)
+        sidecar = out.with_suffix(".kicad_prl")
+        sidecar.write_text("existing")
+        with self.assertRaisesRegex(Exception, "already exists"):
+            output.route_paths(self.path, out, work)
+        self.assertEqual(sidecar.read_text(), "existing")
+        with self.assertRaises(FileExistsError):
+            output.publish([(self.path, out), (self.path, sidecar)])
+        self.assertFalse(out.exists())
+        self.assertEqual(sidecar.read_text(), "existing")
 
     def test_mutually_exclusive(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:

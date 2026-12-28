@@ -189,6 +189,10 @@ Lock any sections you want to keep in KiCad. KouRoute removes all unlocked track
 - Each net needs at least two copper pads and an unlocked track or arc. Nets with grouped or length-tuned tracks, zones, copper drawings or entries in `planes`, `pours` or `skip_nets` cannot be selected.
 - Use a new output name and working directory. Omit `--keep-tracks`. KiCad refills existing zones. No new planes or pours are added. DRC still covers the entire board, including open connections on other nets.
 
+In selected-net mode, the final board, project settings, DRC report, result and optional SVG are written in a temporary directory. They are published only after the saved board's retained track and via identities, geometry and locks have been checked. A new output or sidecar appearing during routing is not overwritten. Intermediate work remains available after failure. A board that preserves retained copper but fails DRC is still written for inspection, with exit status 1.
+
+Local test on the six-layer KouESC example (KiCad 10.0.8): rerouting `/Cell_M1/SWCLK` at 0.15 mm retained 7,905 tracks and vias and took 35 s; final opens and DRC errors were zero (398 warnings remained). A previous full-board routing of the original example took 458 s on the same environment. These are different routing tasks, not a general speedup guarantee. Run `make -f tests/pr-reroute-net.mk test` for retention and output failure tests.
+
 Open the resulting `YOUR_BOARD_routed.kicad_pcb` in KiCad and look at it.
 
 ### Let it place the small parts too
