@@ -299,6 +299,8 @@ In the JSON output, `percent` measures centreline coverage. Even 100% can leave 
 
 The calculation uses saved zone fills only, approximates arcs with polylines and treats all drills as through holes. It cannot determine whether fills are current, check electrical connectivity or predict return currents or impedance.
 
+Run `make -f tests/pr-reference-check.mk test` to check synthetic plane gaps, drills, wrong layers, insufficient edge margin, disconnected copper and missing fills. On the routed four-layer example (KiCad 10.0.8), a check of PWM2 against In1.Cu detected 5.754 mm outside F.Cu and one via, so the requested F.Cu reference-plane condition failed.
+
 ## How it works
 
 ![Overlaps disappear over the iterations](docs/images/negotiation.svg)

@@ -299,6 +299,8 @@ python3 -m kouroute.reference BOARD.kicad_pcb --layer F.Cu --plane In1.Cu --refe
 
 保存済みのゾーンのみを使い、円弧は折れ線で近似し、ドリル穴は全層を貫通すると仮定します。充填情報の鮮度、電気的な接続、帰路電流の分布、インピーダンスは判定できません。
 
+試験: `make -f tests/pr-reference-check.mk test`。基準面の切れ目、ドリル穴、異なる層、幅の不足、銅箔の連結成分、未充填などを検査する小型基板の試験です。4層サンプルを配線した基板では、PWM2のF.Cu以外の配線5.754 mmとビア1個を検出し、指定したF.CuからIn1.Cuの基準面検査は不合格でした。
+
 ## 仕組み
 
 ![繰り返しで重なりが消えていく様子](docs/images/negotiation.svg)
