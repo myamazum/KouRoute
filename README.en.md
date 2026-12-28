@@ -388,6 +388,23 @@ Power and motor tracks 0.12 to 0.3 mm (the widths in `kouesc_hard.json`):
 - By default, KiCadRoutingTools added a VBAT plane on inner layer 4 and ran a few signals on inner layer 1.
 - For boards that need differential pairs or length matching, KiCadRoutingTools is the better choice, because it can do both.
 
+## Custom rule file structure check
+
+Before `route`, `place` and `drc`, KouRoute checks the structure of the adjacent `.kicad_dru` file, if present. It supports rule files starting with `(version 1)`. It checks balanced parentheses, quoted strings, rule names, the presence of constraints and basic field structure. Invalid structure stops the command before routing, placement or DRC.
+
+For example:
+
+```scheme
+(version 1)
+(rule "PWM2 minimum"
+  (condition "A.NetName == 'PWM2'")
+  (constraint track_width (min 0.1mm)))
+```
+
+KiCad remains responsible for evaluating rule expressions, units, constraint names and values. These checks do not apply custom rules during pathfinding. Boards without a custom rule file behave as before.
+
+On the 4-layer demo with this rule (KiCad 10.0.8), DRC reported zero errors. Adding an extra closing parenthesis failed with exit code 1 before KiCad was called. Run `make -f tests/pr-custom-rules-check.mk test`.
+
 ## Limits
 
 - No differential pairs and no length matching. Route fast signals such as USB or camera lines by hand and keep them with `--keep-tracks`.

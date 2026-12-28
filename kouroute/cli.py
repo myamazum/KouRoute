@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, clean, config, drc
+from . import __version__, clean, config, drc, custom_rules
 from .board import Board, BoardError
 from .drc import KiCad
 from .export_grid import export, split_layers
@@ -182,6 +182,8 @@ def main(argv=None):
     p.add_argument("--title", default="")
     a = ap.parse_args(argv)
     try:
+        if a.cmd in ("route", "place", "drc"):
+            custom_rules.validate(a.board)
         if a.cmd == "route":
             return cmd_route(a)
         if a.cmd == "place":

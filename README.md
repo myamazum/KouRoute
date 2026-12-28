@@ -378,6 +378,23 @@ python3 kouroute render BOARD.kicad_pcb OUT.svg   # 図だけ
 - KiCadRoutingToolsは、標準の動きで、内層4にVBATの面を足し、内層1にも信号を少し通しました。
 - 差動ペアや長さ合わせが要る基板には、それができるKiCadRoutingToolsのほうが向いています。
 
+## カスタムルールファイルの構造検査
+
+`route`、`place`、`drc` の開始前に、基板と同名の `.kicad_dru` が存在する場合、その構造を検査します。対応する形式は `(version 1)` で始まるルールです。括弧・引用符、ルール名、constraintの有無と各フィールドの基本構造を確認し、異常な場合は処理を開始せずファイル名と理由を表示します。
+
+たとえば次は構造上有効です。
+
+```scheme
+(version 1)
+(rule "PWM2 minimum"
+  (condition "A.NetName == 'PWM2'")
+  (constraint track_width (min 0.1mm)))
+```
+
+ルール式や数値・単位の意味はKiCadのDRCが判断します。カスタムルールを配線探索に適用する機能ではありません。未配置・未配線の基板を含め、カスタムルールがなければ従来どおり処理します。
+
+4層サンプルに上記ルールを設定した実試験（KiCad 10.0.8）ではDRCエラー0でした。末尾に余分な閉じ括弧を追加するとKiCadを起動せず終了コード1を返しました。試験: `make -f tests/pr-custom-rules-check.mk test`。
+
 ## 限界
 
 - 差動ペアと長さ合わせはしません。USBやカメラなどの高速な線は、手で引いて `--keep-tracks` で残してください。
