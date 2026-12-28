@@ -2,14 +2,20 @@ CC ?= cc
 CFLAGS ?= -O2
 PYTHON ?= python3
 
+all: pfr kpl
+
 pfr: src/pfr.c
 	$(CC) -std=c99 $(CFLAGS) -o $@ $< -lm
 
-test: pfr
+kpl: src/kpl.c
+	$(CC) -std=c99 $(CFLAGS) -o $@ $< -lm
+
+test: pfr kpl
 	$(PYTHON) tests/test_board.py
 	$(PYTHON) tests/test_pfr.py
+	$(PYTHON) tests/test_place.py
 
 clean:
-	rm -f pfr
+	rm -f pfr kpl
 
-.PHONY: test clean
+.PHONY: all test clean
