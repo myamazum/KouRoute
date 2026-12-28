@@ -25,8 +25,30 @@ DEFAULTS = {
     },
     "cycles": 8,                 # route -> import -> DRC -> remove violations -> route what is left
     "ripup_mm": 1.0,             # from the 3rd cycle: rip nets this close to an open pad (grows when stuck)
+    "place": {                   # used by "kouroute place" only
+        "parts": ["*[RCL]_0402*", "*[RCL]_0201*"],      # footprint names or references; only parts with two pads
+        "large": [],             # larger parts to place too, such as ["U*", "Q*", "L*"]; best leave connectors and holes to people
+        "at": [],                # [{"part": "J1", "x": 10, "y": 3, "angle": 90}]: put this part there first, with its middle on x, y
+        "stay": [],              # references that stay where they are all the same
+        "gap_mm": 0.2,           # smallest distance between two courtyards
+        "ic_gap_mm": 0.6,        # the same next to ICs and connectors (5 pads or more), so that a via fits between
+        "good_gap_mm": 0.5,      # the distance to aim for
+        "edge_mm": 0.3,          # courtyard to board edge
+        "escape_mm": 1.3,        # room to leave in front of their pins
+        "mirror": "",            # "x" (left and right halves), "y" (top and bottom) or "xy": mirrored parts stay mirrored
+        "center": None,          # [x, y] of the mirror axes; None = the middle of the mounting holes, or of the board
+        "supplies": [],          # supply nets; found by themselves: "+...", planes, nets with two capacitors to ground
+        "near": [{"part": "C*", "to": "[XY]*", "mm": 3.0}, {"part": "[XY]*", "to": "U*", "mm": 6.0},
+                 {"part": "R*", "to": "U*", "nets": "*FB*", "mm": 3.5}],
+        "apart": [],             # [{"part": "L*", "from": "Y*", "mm": 5}]: parts that must not stand close to each other
+        "wide": [],                  # strips of wide copper: [{"nets": "MOTOR_*", "parts": ["Q*", "J*"], "width": 2.0, "side": "F"}]
+        "short": [],             # [{"nets": "PH_*", "weight": 3}]: nets whose length counts more, such as those with high current
+        "keepouts": [],          # [{"side": "F", "box": [x1, y1, x2, y2]}]; mirrored too
+    },
     "pours": [],                 # after routing: [{"net": "GND", "layers": ["F.Cu", "B.Cu"]}]
 }
+AT_KEYS, WIDE_KEYS = {"part", "x", "y", "angle"}, {"nets", "parts", "width", "side", "clearance"}
+NEAR_KEYS, APART_KEYS, SHORT_KEYS, KEEPOUT_KEYS = {"part", "to", "mm", "nets", "weight"}, {"part", "from", "mm"}, {"nets", "weight"}, {"side", "box"}
 RULE_KEYS = {"nets", "width", "retry_width", "clearance", "via", "drill"}
 POUR_KEYS = {"net", "layers", "clearance", "min_width", "priority", "pads"}
 
@@ -58,9 +80,34 @@ def load(path=None):
             raise ConfigError('every entry of "net_rules" needs "nets"')
     for p in user.get("pours", []):
         _check(p, POUR_KEYS, '"pours"')
+    place = user.get("place", {})
+    _check(place, DEFAULTS["place"], '"place"')
+    for n in place.get("near", []):
+        _check(n, NEAR_KEYS, '"near"')
+        if not {"part", "to", "mm"} <= set(n):
+            raise ConfigError('every entry of "near" needs "part", "to" and "mm"')
+    for n in place.get("at", []):
+        _check(n, AT_KEYS, '"at"')
+        if not {"part", "x", "y"} <= set(n) or n.get("angle", 0) % 90:
+            raise ConfigError('every entry of "at" needs "part" (one reference), "x" and "y"; "angle" is a multiple of 90')
+    for name, keys in (("apart", APART_KEYS), ("short", SHORT_KEYS)):
+        for n in place.get(name, []):
+            _check(n, keys, '"%s"' % name)
+            if set(n) < keys:
+                raise ConfigError('every entry of "%s" needs %s' % (name, ", ".join('"%s"' % k for k in sorted(keys))))
+    for n in place.get("wide", []):
+        _check(n, WIDE_KEYS, '"wide"')
+        if not {"nets", "parts", "width"} <= set(n) or n.get("side", "F") not in ("F", "B"):
+            raise ConfigError('every entry of "wide" needs "nets", "parts" and "width"; "side" is "F" or "B"')
+    for k in place.get("keepouts", []):
+        _check(k, KEEPOUT_KEYS, '"keepouts"')
+        if k.get("side") not in ("F", "B") or len(k.get("box", [])) != 4:
+            raise ConfigError('every entry of "keepouts" needs "side" ("F" or "B") and "box" ([x1, y1, x2, y2])')
+    if place.get("mirror", "") not in ("", "x", "y", "xy"):
+        raise ConfigError('"mirror" is "", "x", "y" or "xy"')
     for k, v in user.items():
-        if k == "router":
-            cfg["router"].update({a: b for a, b in v.items() if not a.startswith("_")})
+        if k in ("router", "place"):
+            cfg[k].update({a: b for a, b in v.items() if not a.startswith("_")})
         elif not k.startswith("_"):
             cfg[k] = v
     if len(cfg["planes"]) > 8:
