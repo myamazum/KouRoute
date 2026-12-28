@@ -1,5 +1,7 @@
 pfr
 pfr.exe
+kpl
+kpl.exe
 __pycache__/
 *_kouroute/
 *.kicad_prl
@@ -9,3 +11,5 @@ venv/
 out/
 *_routed.*
 *_routed_*
+*_placed.*
+*_placed_*

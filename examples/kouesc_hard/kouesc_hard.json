@@ -12,5 +12,21 @@
   ],
   "router": {"time_limit_s": 400, "history": 0.5},
   "cycles": 6,
-  "ripup_mm": 0.8
+  "ripup_mm": 0.8,
+  "place": {
+    "_comment": "Only for \"kouroute place\". The keepouts leave room for the wide copper from the FETs to the motor pads.",
+    "mirror": "xy",
+    "supplies": ["VBAT*"],
+    "near": [
+      {"part": "R*", "to": "Q*", "nets": "G[HL]_*", "mm": 2.5},
+      {"part": "C*", "to": "U*", "nets": "VB_*", "mm": 3.5}
+    ],
+    "keepouts": [
+      {"side": "F", "box": [112.25, 100.35, 114.35, 110.2]},
+      {"side": "F", "box": [112.25, 108.6, 119.2, 110.2]},
+      {"side": "F", "box": [105.65, 100.35, 107.75, 112.2]},
+      {"side": "F", "box": [105.65, 110.5, 119.2, 112.2]},
+      {"side": "F", "box": [117.6, 110.5, 119.2, 113]}
+    ]
+  }
 }
