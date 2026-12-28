@@ -1,0 +1,8 @@
+(footprint "Land" (version 20260206) (generator "pcbnew") (layer "F.Cu")
+    (property "Reference" "REF**" (at 0 -2 0) (layer "F.SilkS")
+      (uuid "cb6d9ecd-2087-5744-b3da-931fa982d1c2") (effects (font (size 0.8 0.8) (thickness 0.12))))
+    (property "Value" "Land" (at 0 2 0) (layer "F.Fab") (hide yes)
+      (uuid "ba3d2ba9-2d47-587b-bf64-cede68f63c92") (effects (font (size 0.8 0.8) (thickness 0.12))))
+    (attr smd)
+    (pad "1" smd circle (at 0 0) (size 1.5 1.5) (layers "F.Cu" "F.Mask")
+      (uuid "b7a733ef-8c70-5222-9d93-16176bb4326f")))

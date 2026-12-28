@@ -1,0 +1,21 @@
+{
+  "auto": ["SENS1", "SENS2", "SCL", "SDA", "GND", "VCC"],
+  "manual": ["MOTOR"],
+  "planes": {"GND": "In1.Cu", "VCC": "In2.Cu"},
+  "power": ["GND", "VCC"],
+  "grid_mm": 0.05,
+  "via_cost": 250,
+  "smooth": true,
+  "audit": {
+    "widths_mm": {"MOTOR": 0.6, "GND": 0.25, "VCC": 0.25, "SENS1": 0.20, "SENS2": 0.20},
+    "separation_mm": [
+      {"a": ["SCL", "SDA"], "b": ["SENS1", "SENS2"], "min": 1.0},
+      {"a": ["MOTOR"], "b": ["SENS1", "SENS2"], "min": 2.0}
+    ],
+    "reference": [
+      {"nets": ["SENS1", "SENS2"], "layer": "F.Cu", "plane": "In1.Cu", "net": "GND",
+       "min_percent": 100, "margin_mm": 0.30, "cover_width": true, "max_vias": 0}
+    ],
+    "via_pad_gap_mm": 0.05
+  }
+}

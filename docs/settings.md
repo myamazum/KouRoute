@@ -17,6 +17,10 @@
 }
 ```
 
+同じキーの重複、有限値でない数、数値欄に指定した文字列や真偽値はエラーになります。KRTの[配線計画](pipeline.ja.md)には別の形式を使います。
+
+**既存の配線を残す場合**は `route --keep-tracks` を使います。通常の `route` は、作業用コピーでロック済みのものを含めて配線とビアを取り除きます。`skip_nets` は新たな配線の対象から外す指定です。特定のネットだけを引き直すには `--reroute-net` に正確なネット名を指定します。[コマンド一覧](commands.ja.md)も参照してください。
+
 ### 層とネット
 
 | 項目 | 既定値 | 意味 |
@@ -24,7 +28,7 @@
 | `planes` | なし | 面で受けるネットと層。例 `{"GND": "In1.Cu"}`。このネットは線でつながず、パッドの近くにビアを打って面へ落とす。その層にゾーンがなければ基板全体に作る。最大8ネット |
 | `routing_layers` | 面以外の全銅層 | 配線に使う層。例 `["F.Cu", "In2.Cu", "B.Cu"]` |
 | `net_rules` | なし | ネットごとの太さなど。上から見て最初に合った行を使う。書かない項目はネットクラスの値 |
-| `skip_nets` | なし | 配線しないネット |
+| `skip_nets` | なし | 新たに配線しないネット |
 | `fixed_zones` | なし | 配線層にあるゾーンのうち、動かさない銅箔として扱うネット。ほかのゾーンは配線のあとでKiCadが塗り直すので、障害物とみなさない |
 | `pours` | なし | 配線後に流し込むゾーン。`net`、`layers` のほか `clearance`、`min_width`、`priority`、`pads`（`thermal`／`solid`／`none`） |
 
@@ -111,6 +115,10 @@ KiCadで描いた「フットプリントを禁止」のルールエリアも守
 
 One JSON file. Anything left out comes from the board's design rules (`.kicad_pro`) or from the defaults below; a board can be routed with no settings file. Keys starting with `_` are ignored. Lengths are in mm.
 
+Duplicate keys, non-finite numbers, and strings or booleans in numeric fields are errors. The [KRT plan](pipeline.en.md) has its own format.
+
+**To retain existing tracks and vias**, use `route --keep-tracks`. The default `route` removes them from the working copy, including locked ones. `skip_nets` only excludes nets from new routing. To reroute specific nets, supply exact names with `--reroute-net`. See the [command reference](commands.en.md).
+
 ### Layers and nets
 
 | Key | Default | Meaning |
@@ -118,7 +126,7 @@ One JSON file. Anything left out comes from the board's design rules (`.kicad_pr
 | `planes` | none | Nets carried by a plane, e.g. `{"GND": "In1.Cu"}`. They are not joined by tracks; each pad gets a via next to it. If the layer has no zone for the net, one is made over the whole board. At most 8 nets |
 | `routing_layers` | every copper layer that is not a plane | Layers for tracks |
 | `net_rules` | none | Per-net sizes; the first matching entry wins, missing values come from the net class |
-| `skip_nets` | none | Nets to leave alone |
+| `skip_nets` | none | Nets to exclude from new routing |
 | `fixed_zones` | none | Nets whose zones on routing layers are treated as solid copper. Other zones are ignored, because KiCad refills them around the new tracks |
 | `pours` | none | Zones added after routing: `net`, `layers`, and optionally `clearance`, `min_width`, `priority`, `pads` (`thermal` / `solid` / `none`) |
 

@@ -11,11 +11,56 @@ kpl: src/kpl.c
 	$(CC) -std=c99 $(CFLAGS) -o $@ $< -lm
 
 test: pfr kpl
+	$(PYTHON) tests/test_doctor.py
+	$(PYTHON) tests/test_output.py
+	$(PYTHON) tests/test_config.py
+	$(PYTHON) tests/test_reroute.py
 	$(PYTHON) tests/test_board.py
 	$(PYTHON) tests/test_pfr.py
+	$(PYTHON) tests/test_stats.py
 	$(PYTHON) tests/test_place.py
+	$(PYTHON) tests/test_place_output.py
 
 clean:
 	rm -f pfr kpl
 
 .PHONY: all test clean
+
+test-pipeline:
+	$(PYTHON) tests/test_krt_process.py
+	$(PYTHON) tests/test_version.py
+	$(PYTHON) tests/test_flight_audit.py
+	$(PYTHON) tests/test_pipeline.py
+	$(PYTHON) tests/test_return_path.py
+	$(PYTHON) tests/test_reference.py
+	$(PYTHON) tests/test_project.py
+	$(PYTHON) tests/test_plan.py
+	$(PYTHON) tests/test_workflow.py
+	$(PYTHON) tests/test_placement.py
+	$(PYTHON) tests/test_regression.py
+	$(PYTHON) tests/test_revision.py
+	$(PYTHON) tests/test_scope_issues.py
+	$(PYTHON) tests/test_corridor.py
+	$(PYTHON) tests/test_spans.py
+	$(PYTHON) tests/test_partial.py
+	$(PYTHON) tests/test_relocate.py
+
+# A fresh directory is required; previous results are never overwritten.
+OUT ?= out/verify
+verify: all test-pipeline
+	$(PYTHON) -m kouroute doctor --profile verify
+	@$(PYTHON) -c 'from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(parents=True)' "$(OUT)"
+	PYTHON="$(PYTHON)" sh tests/try.sh
+	$(PYTHON) tests/run_pipeline.py "$(OUT)/boards"
+	$(PYTHON) tests/run_project.py "$(OUT)/project"
+	$(PYTHON) tests/run_revision.py "$(OUT)/revision"
+	$(PYTHON) tests/run_partial.py "$(OUT)/partial"
+	@echo "PASS verify: $(OUT)"
+
+.PHONY: test-pipeline verify
+
+# Inspect the Git index and, optionally, commits after a known base.
+.PHONY: check-release
+check-release:
+	$(PYTHON) tests/test_release.py
+	$(PYTHON) tests/check_release.py $(if $(BASE),--since "$(BASE)")

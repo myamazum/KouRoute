@@ -1,0 +1,70 @@
+{
+  "auto": [
+    "+3V3",
+    "ADC0",
+    "ADC1",
+    "ADC2",
+    "BOOT",
+    "CAM0",
+    "CAM1",
+    "CAM2",
+    "CAM3",
+    "CAM4",
+    "CAM5",
+    "CS_IMU",
+    "FB",
+    "F_CLK",
+    "F_CS",
+    "F_D0",
+    "F_D1",
+    "F_D2",
+    "F_D3",
+    "GND",
+    "I2C_SCL",
+    "I2C_SDA",
+    "INT_IMU",
+    "IO0",
+    "IO1",
+    "IO2",
+    "IO3",
+    "LA",
+    "LB",
+    "LED_A",
+    "LED_B",
+    "NRST",
+    "PWM0",
+    "PWM1",
+    "PWM2",
+    "PWM3",
+    "PWM4",
+    "PWM5",
+    "SPI_MISO",
+    "SPI_MOSI",
+    "SPI_SCK",
+    "SWCLK",
+    "SWDIO",
+    "UART_RX",
+    "UART_TX",
+    "VIN",
+    "XIN",
+    "XOUT"
+  ],
+  "manual": [],
+  "planes": {
+    "GND": "In1.Cu"
+  },
+  "power": [
+    "GND",
+    "+3V3"
+  ],
+  "grid_mm": 0.05,
+  "via_cost": 35,
+  "smooth": true,
+  "audit": {
+    "widths_mm": {
+      "GND": 0.2,
+      "+3V3": 0.25
+    },
+    "via_pad_gap_mm": 0.05
+  }
+}

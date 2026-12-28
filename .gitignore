@@ -13,3 +13,12 @@ out/
 *_routed_*
 *_placed.*
 *_placed_*
+.venv/
+.pytest_cache/
+.ruff_cache/
+.env
+KiCadRoutingTools-*.zip
+*_drc.json
+*.kicad_pcb-bak
+*.kicad_sch-bak
+~*.lck

@@ -1,0 +1,10 @@
+{
+  "auto": ["/Loop/SIG"],
+  "manual": [],
+  "power": [],
+  "planes": {},
+  "grid_mm": 0.05,
+  "via_cost": 30,
+  "smooth": false,
+  "audit": {"widths_mm": {"/Loop/SIG": 0.2}}
+}

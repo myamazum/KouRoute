@@ -1,7 +1,10 @@
 """The one settings file.  Everything has a default; a board can be routed with no settings file at all."""
 import copy
 import fnmatch
-import json
+from pathlib import Path
+import sys
+
+from .jsonio import read_json
 
 DEFAULTS = {
     "grid_mm": 0.05,             # cell size
@@ -58,6 +61,8 @@ class ConfigError(Exception):
 
 
 def _check(given, allowed, where):
+    if not isinstance(given, dict):
+        raise ConfigError(f"{where} must be an object")
     bad = sorted(k for k in given if k not in allowed and not k.startswith("_"))
     if bad:
         raise ConfigError("unknown key in %s: %s" % (where, ", ".join(bad)))
@@ -67,51 +72,19 @@ def load(path=None):
     cfg = copy.deepcopy(DEFAULTS)
     if not path:
         return cfg
-    with open(path, encoding="utf-8") as f:
-        try:
-            user = json.load(f)
-        except ValueError as e:
-            raise ConfigError("%s is not valid JSON: %s" % (path, e))
+    try:
+        user = read_json(Path(path))
+    except ValueError as e:
+        raise ConfigError("%s is not valid JSON: %s" % (path, e)) from e
     _check(user, DEFAULTS, path)
     _check(user.get("router", {}), DEFAULTS["router"], '"router"')
-    for r in user.get("net_rules", []):
-        _check(r, RULE_KEYS, '"net_rules"')
-        if "nets" not in r:
-            raise ConfigError('every entry of "net_rules" needs "nets"')
-    for p in user.get("pours", []):
-        _check(p, POUR_KEYS, '"pours"')
-    place = user.get("place", {})
-    _check(place, DEFAULTS["place"], '"place"')
-    for n in place.get("near", []):
-        _check(n, NEAR_KEYS, '"near"')
-        if not {"part", "to", "mm"} <= set(n):
-            raise ConfigError('every entry of "near" needs "part", "to" and "mm"')
-    for n in place.get("at", []):
-        _check(n, AT_KEYS, '"at"')
-        if not {"part", "x", "y"} <= set(n) or n.get("angle", 0) % 90:
-            raise ConfigError('every entry of "at" needs "part" (one reference), "x" and "y"; "angle" is a multiple of 90')
-    for name, keys in (("apart", APART_KEYS), ("short", SHORT_KEYS)):
-        for n in place.get(name, []):
-            _check(n, keys, '"%s"' % name)
-            if set(n) < keys:
-                raise ConfigError('every entry of "%s" needs %s' % (name, ", ".join('"%s"' % k for k in sorted(keys))))
-    for n in place.get("wide", []):
-        _check(n, WIDE_KEYS, '"wide"')
-        if not {"nets", "parts", "width"} <= set(n) or n.get("side", "F") not in ("F", "B"):
-            raise ConfigError('every entry of "wide" needs "nets", "parts" and "width"; "side" is "F" or "B"')
-    for k in place.get("keepouts", []):
-        _check(k, KEEPOUT_KEYS, '"keepouts"')
-        if k.get("side") not in ("F", "B") or len(k.get("box", [])) != 4:
-            raise ConfigError('every entry of "keepouts" needs "side" ("F" or "B") and "box" ([x1, y1, x2, y2])')
-    if place.get("mirror", "") not in ("", "x", "y", "xy"):
-        raise ConfigError('"mirror" is "", "x", "y" or "xy"')
+    _check(user.get("place", {}), DEFAULTS["place"], '"place"')
     for k, v in user.items():
         if k in ("router", "place"):
             cfg[k].update({a: b for a, b in v.items() if not a.startswith("_")})
         elif not k.startswith("_"):
             cfg[k] = v
-    if len(cfg["planes"]) > 8:
-        raise ConfigError("at most 8 plane nets")
+    _validate(cfg)
     return cfg
 
 
@@ -128,3 +101,133 @@ def rule_for(cfg, name):
         if matches(name, r["nets"]):
             return r
     return {}
+
+
+def _number(value, name, *, positive=False, integer=False):
+    valid = type(value) is int if integer else type(value) in (int, float)
+    if not valid or not 0 <= value <= sys.float_info.max or (positive and value == 0):
+        limit = "positive" if positive else "nonnegative"
+        kind = "integer" if integer else "finite number"
+        raise ConfigError(f"{name} must be a {limit} {kind}")
+
+
+def _names(value, name, *, single=False, empty=False):
+    if single and isinstance(value, str):
+        value = [value]
+    if (not isinstance(value, list) or (not value and not empty)
+            or any(not isinstance(v, str) or not v.strip() for v in value)):
+        raise ConfigError(f"expected nonempty names in {name}")
+
+
+def _validate(cfg):
+    """Reject malformed settings before preparing a board or allocating a grid."""
+    _validate_place(cfg["place"])
+    router = cfg["router"]
+    for group, keys in [(cfg, ("via_in_pad", "vias_through_fixed_zones")),
+                        (router, ("greedy", "reroute_all"))]:
+        for key in keys:
+            if type(group[key]) is not bool:
+                raise ConfigError(f"{key} must be true or false")
+    _number(cfg["cycles"], "cycles", integer=True, positive=True)
+    _number(cfg["grid_mm"], "grid_mm", positive=True)
+    for key in ("margin_mm", "ripup_mm"):
+        _number(cfg[key], key)
+    for key in ("edge_clearance_mm", "hole_clearance_mm", "hole_to_hole_mm", "npth_clearance_mm"):
+        if cfg[key] is not None:
+            _number(cfg[key], key)
+    for key in ("iterations", "max_expand"):
+        _number(router[key], "router." + key, integer=True, positive=True)
+    for key in ("time_limit_s", "pf_start", "pf_mul", "pf_max", "history", "via_cost"):
+        _number(router[key], "router." + key)
+    if cfg["routing_layers"] is not None:
+        _names(cfg["routing_layers"], "routing_layers")
+    for key in ("skip_nets", "fixed_zones"):
+        _names(cfg[key], key, single=True, empty=True)
+    for key in ("planes", "layer_cost"):
+        if not isinstance(cfg[key], dict):
+            raise ConfigError(f"{key} must be an object")
+        _names(list(cfg[key]), key, empty=True)
+    if len(cfg["planes"]) > 8:
+        raise ConfigError("at most 8 plane nets")
+    for layers in cfg["planes"].values():
+        _names(layers, "planes", single=True)
+    for cost in cfg["layer_cost"].values():
+        _number(cost, "layer_cost", positive=True)
+        if cost < 1:
+            raise ConfigError("layer_cost must be at least 1")
+    for key, allowed in (("net_rules", RULE_KEYS), ("pours", POUR_KEYS)):
+        if not isinstance(cfg[key], list):
+            raise ConfigError(f"{key} must be an array")
+        for entry in cfg[key]:
+            _check(entry, allowed, key)
+            if key == "net_rules":
+                _names(entry.get("nets"), "net_rules.nets", single=True)
+            else:
+                _names([entry.get("net")], "pours.net")
+                _names(entry.get("layers"), "pours.layers")
+                if entry.get("pads", "thermal") not in ("thermal", "solid", "none"):
+                    raise ConfigError("pours.pads must be thermal, solid or none")
+            for field in sorted(allowed.intersection(entry) - {"nets", "net", "layers", "pads"}):
+                _number(entry[field], key + "." + field, integer=field == "priority",
+                        positive=field not in ("clearance", "priority"))
+
+
+def _validate_place(options):
+    def coordinates(values, size):
+        if (not isinstance(values, list) or len(values) != size or any(
+                type(x) not in (float, int) or abs(x) > sys.float_info.max for x in values)):
+            raise ConfigError(f"place requires a list of {size} finite coordinates")
+
+    for key in ("parts", "large", "stay", "supplies"):
+        _names(options[key], "place." + key, single=True, empty=True)
+    for key in ("gap_mm", "ic_gap_mm", "good_gap_mm", "edge_mm", "escape_mm"):
+        _number(options[key], "place." + key)
+    if options["center"] is not None:
+        coordinates(options["center"], 2)
+    if options["mirror"] not in ("", "x", "y", "xy"):
+        raise ConfigError('place.mirror must be "", "x", "y" or "xy"')
+    for key in ("near", "keepouts", "at", "apart", "short", "wide"):
+        if not isinstance(options[key], list):
+            raise ConfigError(f"place.{key} must be an array")
+    for rule in options["near"]:
+        _check(rule, NEAR_KEYS, "place.near")
+        for key in ("part", "to", "nets"):
+            _names(rule.get(key, "*" if key == "nets" else None), "place.near." + key, single=True)
+        _number(rule.get("mm"), "place.near.mm", positive=True)
+        if "weight" in rule:
+            _number(rule["weight"], "place.near.weight", positive=True)
+    seen = set()
+    for rule in options["at"]:
+        _check(rule, AT_KEYS, "place.at")
+        ref = rule.get("part")
+        _names([ref], "place.at.part")
+        if ref in seen:
+            raise ConfigError("duplicate place.at reference: " + ref)
+        seen.add(ref)
+        angle = rule.get("angle", 0)
+        coordinates([rule.get("x"), rule.get("y"), angle], 3)
+        if angle % 90:
+            raise ConfigError("place.at.angle must be a multiple of 90")
+    for rule in options["apart"]:
+        _check(rule, APART_KEYS, "place.apart")
+        for key in ("part", "from"):
+            _names(rule.get(key), "place.apart." + key, single=True)
+        _number(rule.get("mm"), "place.apart.mm", positive=True)
+    for rule in options["short"]:
+        _check(rule, SHORT_KEYS, "place.short")
+        _names(rule.get("nets"), "place.short.nets", single=True)
+        _number(rule.get("weight"), "place.short.weight", positive=True)
+    for rule in options["wide"]:
+        _check(rule, WIDE_KEYS, "place.wide")
+        for key in ("nets", "parts"):
+            _names(rule.get(key), "place.wide." + key, single=True)
+        _number(rule.get("width"), "place.wide.width", positive=True)
+        if "clearance" in rule:
+            _number(rule["clearance"], "place.wide.clearance")
+        if rule.get("side", "F") not in ("F", "B"):
+            raise ConfigError("place.wide.side must be F or B")
+    for entry in options["keepouts"]:
+        _check(entry, KEEPOUT_KEYS, "place.keepouts")
+        if entry.get("side") not in ("F", "B"):
+            raise ConfigError("place.keepouts.side must be F or B")
+        coordinates(entry.get("box"), 4)

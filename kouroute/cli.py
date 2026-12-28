@@ -6,13 +6,16 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from . import __version__, clean, config, drc
+from . import __version__, clean, config, drc, reroute
 from .board import Board, BoardError
 from .drc import KiCad
-from .export_grid import export, split_layers
+from .output import fresh, publish, route_paths, stage_libraries
 from .render import render
 from .routes import read_routes
+from .stats import net_stats
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -49,6 +52,7 @@ def run_pfr(args, log_path, verbose):
 
 
 def add_planes(board, cfg):
+    from .export_grid import split_layers
     _, planes = split_layers(board, cfg)
     for net, layers in planes.items():
         if net not in board.nets():
@@ -60,14 +64,16 @@ def add_planes(board, cfg):
 
 
 def cmd_route(a):
+    src = Path(os.path.abspath(a.board))
+    out, work = route_paths(src, a.output, a.work)
+    try:
+        from .export_grid import export
+    except ImportError as exc:
+        sys.exit(f"route requires NumPy ({exc})")
     cfg = config.load(a.config)
-    r, src, pfr, kicad = cfg["router"], os.path.abspath(a.board), binary("pfr"), KiCad()
-    out = os.path.abspath(a.output or os.path.splitext(src)[0] + "_routed.kicad_pcb")
-    if out == src:
-        sys.exit("the output must not overwrite the input board")
-    stem, t0 = os.path.splitext(out)[0], time.time()
-    work = os.path.abspath(a.work or stem + "_kouroute")
-    os.makedirs(work, exist_ok=True)
+    r, pfr, kicad = cfg["router"], binary("pfr"), KiCad()
+    t0 = time.time()
+    selected = set(a.reroute_net)
 
     def w(name):
         return os.path.join(work, name)
@@ -79,17 +85,29 @@ def cmd_route(a):
         return kicad.check(w(name + ".kicad_pcb"), w(name + "_drc.json"))
 
     print("prepare (KiCad %s)" % kicad.version)
-    board = Board(src)
+    board = Board(str(src))
     if not board.rules.found:
         print("    note: no .kicad_pro next to the board, so KiCad's default design rules are used")
-    if not a.keep_tracks:
-        board.tracks = []
-    add_planes(board, cfg)
+    for pour in cfg["pours"]:
+        if pour["net"] not in board.nets():
+            raise config.ConfigError("no such pour net: " + pour["net"])
+        for layer in pour["layers"]:
+            board.layer(layer)
+    if selected:
+        before = reroute.prepare(board, selected, cfg)
+        print("    reroute %s, retaining %d tracks and vias" % (sorted(selected), len(before)))
+    else:
+        if not a.keep_tracks:
+            board.tracks = []
+        add_planes(board, cfg)
+    work.mkdir(parents=True)
     start = w("start.kicad_pcb")
     board.save(start)
     copy_rules(src, start)
     base = drc.summary(kicad.check(start, w("start_drc.json"), save=True))
     board = Board(start)                            # now with filled planes
+    if selected:
+        reroute.verify(board, selected, before)
     fixed = {t.uid for t in board.tracks}
     print("  open connections %d, errors before routing %d" % (base["unconnected"], base["routing_errors"] + base["other_errors"]))
     best, radius, history = None, float(cfg["ripup_mm"]), []
@@ -99,7 +117,7 @@ def cmd_route(a):
         if c >= 3:                                  # plain rerouting got stuck: make room around the open pads
             clean.ripup(board, best["open"], radius, sorted(cfg["planes"]), fixed)
         g = w("c%d_grid" % c)
-        info = export(board, g, cfg, c > 1)
+        info = export(board, g, cfg, c > 1, only_nets=selected or None)
         if info["nets"]:
             args = [pfr, g, w("c%d_routes.txt" % c), "--iters", r["iterations"], "--time", r["time_limit_s"], "--pf", r["pf_start"],
                     "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
@@ -124,24 +142,65 @@ def cmd_route(a):
         if best["unconnected"] == 0:
             break
     print("finish")
-    for p in cfg["pours"]:
+    for p in ([] if selected else cfg["pours"]):
         for name in p["layers"]:
             board.add_zone(p["net"], board.layer(name), p.get("clearance", 0.2), p.get("min_width", 0.2), p.get("priority", 0),
                            p.get("pads", "thermal"))
-    if os.path.dirname(out):
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-    board.save(out)
-    copy_rules(src, out)
-    s = drc.summary(kicad.check(out, stem + "_drc.json", save=True))
-    s.update(tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
-             seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
-    with open(stem + "_result.json", "w") as f:
-        json.dump(s, f, indent=1)
-    if not a.no_render:
-        render(Board(out), stem + ".svg")
+    # KiCad can rewrite the project and create .kicad_prl even during a check.
+    # Validate in a private directory before publishing a new set of files.
+    with TemporaryDirectory(dir=work) as folder:
+        root = Path(folder)
+        target = root / out.name
+        stage_libraries(out.parent, root)
+        board.save(str(target))
+        copy_rules(src, target)
+        report = root / (out.stem + "_drc.json")
+        s = drc.summary(kicad.check(str(target), str(report), save=True))
+        board = Board(str(target))
+        s.update(tracks=count(board, False), vias=count(board, True), net_stats=net_stats(board),
+                 version=__version__, kicad=kicad.version,
+                 seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
+        if selected:
+            reroute.verify(board, selected, before)
+            s.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before))
+        result = root / (out.stem + "_result.json")
+        result.write_text(json.dumps(s, indent=1), encoding="utf-8")
+        files = [target, report]
+        for ext in (".kicad_pro", ".kicad_dru"):
+            path = target.with_suffix(ext)
+            if path.is_file():
+                files.append(path)
+        if not a.no_render:
+            svg = target.with_suffix(".svg")
+            render(board, svg)
+            files.append(svg)
+        publish((path, out.parent / path.name) for path in files + [result])
     print("\n%s\n  open connections %d (was %d), routing errors %d, other errors %d, warnings %d\n  tracks %d, vias %d, %.0f s"
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
     return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1
+
+
+def cmd_drc(a):
+    src = Path(os.path.abspath(a.board))
+    report = fresh(Path(a.output) if a.output else src.with_name(src.stem + "_drc.json"), ".json")
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        board = root / src.name
+        shutil.copyfile(src, board)
+        copy_rules(src, board)
+        stage_libraries(src.parent, root)
+        checked = root / "report.json"
+        summary = drc.summary(KiCad().check(str(board), str(checked)))
+        publish([(checked, report)])
+    print(json.dumps(summary, indent=1))
+
+
+def cmd_render(a):
+    output = fresh(Path(a.svg), ".svg")
+    with TemporaryDirectory() as folder:
+        svg = Path(folder) / "board.svg"
+        render(Board(a.board), svg, a.title)
+        publish([(svg, output)])
 
 
 def count(board, via):
@@ -156,9 +215,12 @@ def main(argv=None):
     r = sub.add_parser("route", help="route a placed board and check it with KiCad's DRC")
     r.add_argument("board", help="placed .kicad_pcb (its .kicad_pro next to it holds the design rules)")
     r.add_argument("-c", "--config", help="settings file (JSON)")
-    r.add_argument("-o", "--output", help="routed board; default BOARD_routed.kicad_pcb")
-    r.add_argument("--work", help="folder for intermediate files")
-    r.add_argument("--keep-tracks", action="store_true", help="keep the tracks and vias already on the board as fixed copper")
+    r.add_argument("-o", "--output", help="new routed board; default BOARD_routed.kicad_pcb")
+    r.add_argument("--work", help="new directory for intermediate files")
+    mode = r.add_mutually_exclusive_group()
+    mode.add_argument("--reroute-net", action="append", default=[], metavar="NAME",
+                      help="reroute only this exact signal net, keeping locked copper (repeat for more nets)")
+    mode.add_argument("--keep-tracks", action="store_true", help="keep the tracks and vias already on the board as fixed copper")
     r.add_argument("--no-render", action="store_true", help="do not draw the SVG")
     r.add_argument("-v", "--verbose", action="store_true", help="show every iteration of the router")
     q = sub.add_parser("place", help="place the parts that the settings name, everything else stays; then use route")
@@ -176,27 +238,91 @@ def main(argv=None):
     t.add_argument("--pads", action="store_true", help="also every pad with its place and net")
     d = sub.add_parser("drc", help="run KiCad's DRC and print a summary")
     d.add_argument("board")
+    d.add_argument("-o", "--output", help="new JSON report; default BOARD_drc.json")
     p = sub.add_parser("render", help="draw every copper layer side by side as SVG")
     p.add_argument("board")
-    p.add_argument("svg")
+    p.add_argument("svg", help="new SVG file")
     p.add_argument("--title", default="")
+    i = sub.add_parser("init-plan", help="write a starting pipeline plan with the board's exact net names")
+    i.add_argument("board", help="placed .kicad_pcb with a matching .kicad_pro")
+    i.add_argument("-o", "--output", required=True, help="new .json file, never overwritten")
+    q = sub.add_parser("pipeline", help="route via KiCadRoutingTools and check project-specific constraints")
+    q.add_argument("board")
+    q.add_argument("-c", "--config", required=True, help="explicit routing plan (JSON)")
+    q.add_argument("--out-dir", required=True, help="new directory, must not exist")
+    q.add_argument("--krt", default=os.environ.get("KRT_PCM"), help="KiCadRoutingTools PCM zip (or KRT_PCM)")
+    q.add_argument("--with-schematic", action="store_true", help="stage project sheets and check ERC and PCB parity")
+    operation = q.add_mutually_exclusive_group()
+    operation.add_argument("--audit-only", action="store_true", help="check the input board as routed, without adding planes or running a router")
+    operation.add_argument("--check-board", help="audit a KiCad-edited candidate without routing")
+    operation.add_argument("--compare", action="store_true", help="also evaluate PFR and its KRT postprocessing")
+    operation.add_argument("--prepare-only", action="store_true", help="validate inputs and refill planes without routing")
+    q.add_argument("--timeout", type=int, default=300, help="seconds per KRT step")
+    h = sub.add_parser("placement", help="measure component placement without editing the board")
+    h.add_argument("board")
+    h.add_argument("-c", "--config", help="optional placement limits (JSON)")
+    h.add_argument("--out-dir", required=True, help="new directory for JSON and HTML results")
+    move = sub.add_parser("relocate", help="propose individual footprint moves and rotations")
+    move.add_argument("board")
+    move.add_argument("-c", "--config", required=True, help="allowed components and placement limits")
+    move.add_argument("--out-dir", required=True, help="new directory for proposal previews")
+    v = sub.add_parser("revise", help="select a limited reroute on an already connected board")
+    v.add_argument("board")
+    v.add_argument("-c", "--config", required=True, help="existing pipeline plan")
+    v.add_argument("--policy", required=True, help="allowed signals and comparison requirements (JSON)")
+    v.add_argument("--out-dir", required=True, help="new directory for all trials and results")
+    v.add_argument("--with-schematic", action="store_true", help="require ERC and schematic parity")
+    v.add_argument("--timeout", type=int, default=300, help="seconds per KRT step")
+    v.add_argument("--krt", default=os.environ.get("KRT_PCM"), help="KiCadRoutingTools PCM zip")
+    v.add_argument("--partial", action="store_true",
+                   help="search between retained trace ends, respecting full-width reference copper")
+    mode = v.add_mutually_exclusive_group()
+    mode.add_argument("--plan-only", action="store_true", help="assess and propose scopes without routing")
+    mode.add_argument("--compare", action="store_true", help="also test PFR without selecting its output")
+    mode.add_argument("--check-board", help="verify one edited copy, detecting the modified nets")
+    from . import doctor
+    doctor.register(sub)
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "doctor":
+            return doctor.run(a)
+        if a.cmd in ("placement", "revise", "relocate"):
+            try:
+                if a.cmd == "relocate":
+                    from .relocate import execute
+                else:
+                    from .revision import execute
+            except ImportError as exc:
+                print(f"install requirements-pipeline.txt ({exc})", file=sys.stderr)
+                return 2
+            return execute(a)
+        if a.cmd in ("init-plan", "pipeline"):
+            from .pipeline import execute, init_plan
+            try:
+                return init_plan(a) if a.cmd == "init-plan" else execute(a)
+            except (ValueError, OSError, BoardError, ImportError) as e:
+                print(e, file=sys.stderr)
+                return 2
         if a.cmd == "route":
             return cmd_route(a)
         if a.cmd == "place":
-            from .place import cmd_place
+            try:
+                from .place import cmd_place
+            except ImportError as exc:
+                sys.exit(f"place requires NumPy ({exc})")
             return cmd_place(a, config.load(a.config))
         if a.cmd == "parts":
             from .place import listing
             b = Board(a.board)
+            if not b.outlines:
+                raise BoardError("board has no closed outline")
             xs, ys = zip(*[v for o in b.outlines for v in o])
             print("board x %.2f to %.2f, y %.2f to %.2f mm (y goes down), copper %s" % (min(xs), max(xs), min(ys), max(ys), " ".join(b.copper)))
             print("\n".join(listing(b, a.pads)))
         elif a.cmd == "drc":
-            print(json.dumps(drc.summary(KiCad().check(a.board, os.path.splitext(a.board)[0] + "_drc.json")), indent=1))
+            cmd_drc(a)
         else:
-            render(Board(a.board), a.svg, a.title)
+            cmd_render(a)
         return 0
-    except (config.ConfigError, BoardError, drc.KiCadError, OSError) as e:
+    except (config.ConfigError, BoardError, drc.KiCadError, reroute.RerouteError, OSError) as e:
         sys.exit(str(e))

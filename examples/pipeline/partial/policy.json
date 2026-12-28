@@ -1,0 +1,18 @@
+{
+  "max_nets": 1,
+  "max_trials": 1,
+  "guards": {
+    "watch": [
+      "OUT2"
+    ],
+    "separate_from": [
+      "PWM"
+    ],
+    "reference": {
+      "F.Cu": {
+        "layer": "B.Cu",
+        "net": "GND"
+      }
+    }
+  }
+}

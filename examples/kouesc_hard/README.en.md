@@ -24,7 +24,7 @@ This is KouESC, a motor controller for four motors that the author is still desi
 
 ## Run it
 
-First set up KouRoute as described under [Install](../../README.en.md#install) (build and numpy). Then, in the KouRoute folder:
+First set up KouRoute as described under [Install](../../docs/builtin.en.md#install) (build and numpy). Then, in the KouRoute folder:
 
 ```
 venv/bin/python kouroute route examples/kouesc_hard/kouesc_hard.kicad_pcb -c examples/kouesc_hard/kouesc_hard.json -o out/kouesc_hard_routed.kicad_pcb
@@ -71,7 +71,7 @@ Run on 27 December 2026 on Linux with 4 cores and KiCad 7.0.11. With 10.0.8 it a
 | Supply pin of an IC to the nearest capacitor (median) | 6.4 mm | 3.2 mm |
 | Gate resistor to its transistor (median, largest) | 2.4 mm, 9.4 mm | 2.0 mm, 3.9 mm |
 
-- The picture of before and after is in the [README of KouRoute](../../README.en.md#let-it-place-the-small-parts-too).
+- The picture of before and after is in the [README of KouRoute](../../docs/builtin.en.md#let-it-place-the-small-parts-too).
 - The settings keep the four motor circuits mirrored, ask for gate resistors close to their transistors and bootstrap capacitors close to the drivers. A few parts still end up farther away than asked.
 - `keepouts` leaves the space of the wide copper from the transistors to the motor pads free.
 - Whether the placement is good electrically has not been checked.
@@ -85,7 +85,7 @@ venv/bin/python kouroute place examples/kouesc_hard/kouesc_hard.kicad_pcb -c exa
 venv/bin/python kouroute route out/kouesc_all.kicad_pcb -c examples/kouesc_hard/kouesc_hard_all.json -o out/kouesc_all_routed.kicad_pcb
 ```
 
-The numbers and the picture are in the [README of KouRoute](../../README.en.md#with-ics-and-transistors-placed-anew). `near` and `short` in `kouesc_hard_all.json` hold the rules of the circuit:
+The numbers and the picture are in the [README of KouRoute](../../docs/builtin.en.md#with-ics-and-transistors-placed-anew). `near` and `short` in `kouesc_hard_all.json` hold the rules of the circuit:
 
 - FETs close to their motor pad, their current-sense resistor and a supply capacitor
 - the resistors that carry the battery current, and the protection diode, close to the battery pads

@@ -1,6 +1,6 @@
 # KouRouteの仕組み
 
-[English summary is in the README.](../README.en.md#how-it-works)
+[English summary](builtin.en.md#how-it-works)
 
 ## 1. 基板を格子に置き換える（`export_grid.py`）
 

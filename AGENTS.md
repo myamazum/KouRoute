@@ -12,10 +12,18 @@ Run every command from this folder (the KouRoute folder), and give the full path
 ## Rules
 
 - Never change or overwrite the person's `.kicad_pcb` and `.kicad_pro`. Put every output in a new file.
-- Do not move parts (except in steps 3b and 3c, when the person asked for it), change the outline, or edit the design rules and net classes of the board. `net_rules` in the settings file only applies to this run: use it for widths the person gave you or agreed to, or, if they left everything to you, to make supply tracks wider; never for a spacing below the board's own rules.
+- Do not move parts (unless placement is explicitly requested, and then only on copies), change the outline, or edit the design rules and net classes of the board. `net_rules` in the settings file only applies to this run: use it for widths the person gave you or agreed to, or, if they left everything to you, to make supply tracks wider; never for a spacing below the board's own rules.
 - If you cannot get an answer to a question, keep the board's own values, go on, and list what you assumed in the report.
 - Ask before you install anything outside this folder (KiCad, a compiler, Python).
 - Report the numbers as they are. If connections are still open, say so. Do not order the board.
+
+## Choose a workflow
+
+On `dev/all`, start with [the KRT workflow](docs/pipeline.en.md) for a new design with a matching project. Run `python -m kouroute doctor` and inspect the net list from `init-plan`. Confirm what to preserve before routing. Review the exact plan, then use `pipeline` with a new output directory. Check `result.json` and `report.html`. Only an accepted run produces a selected board for review. Never publish project files or reports without permission.
+
+For routed boards, start with [placement and revision](docs/revision.en.md). Use `revise --plan-only` before changing a net. For one interval with fixed endpoints, see [partial rerouting](docs/partial.en.md). Report when the original was kept or no solution was found. [Relocation previews](docs/relocate.en.md) are individual suggestions.
+
+The numbered steps below apply to the built-in router. Its default `route` removes existing tracks and vias from the working copy, including locked ones. Choose `--keep-tracks` to retain them or `--reroute-net` for explicit names. `skip_nets` alone does not preserve copper. Use fresh filenames and work directories on every run.
 
 ## 1. Set up
 

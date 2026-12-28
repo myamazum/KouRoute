@@ -217,7 +217,8 @@ def test_heap(d):
     cfg["place"] = {"parts": ["C*", "R*", "D*"], "large": ["U*", "Y*"]}
     with open(cfgfile, "w") as f:
         json.dump(cfg, f)
-    code, text = run("place", heap, "-c", cfgfile, "-o", out, "--seeds", 2, "--moves", 6000)
+    # A failed placement retains its work directory. Use a fresh output for the retry.
+    code, text = run("place", heap, "-c", cfgfile, "-o", os.path.join(d, "missing.kicad_pcb"), "--seeds", 2, "--moves", 6000)
     assert "J1" in str(code) and "beside the board" in str(code), (code, text)
     cfg["place"]["at"] = [dict(part="J1", x=17, y=24.4), dict(part="J2", x=12, y=1.6), dict(part="J3", x=32.3, y=19, angle=90),
                           dict(part="J4", x=0.5, y=14, angle=270)] + [dict(part=h, x=places[h][0], y=places[h][1]) for h in ("H1", "H2")]

@@ -5,6 +5,7 @@ KiCad 7 to 9: kicad-cli cannot refill zones yet, so swig.py does the same throug
 Both give a list of {"type", "error", "items": [{"uuid", "x", "y"}]}.
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -75,19 +76,48 @@ class KiCad:
         else:
             args = [board, report] + ["--save-board"] * bool(save)
         p = run(self.cmd + args)
-        if not os.path.exists(report):
-            raise KiCadError("KiCad could not check %s\n%s" % (board, (p.stdout + p.stderr).strip()))
-        with open(report, encoding="utf-8") as f:
-            return read(json.load(f))
+        # No --exit-code-violations: a nonzero status means the check itself failed.
+        if p.returncode or not os.path.isfile(report):
+            reason = "exit %d" % p.returncode if p.returncode else "no report"
+            raise KiCadError("KiCad could not check %s (%s)\n%s" % (board, reason, (p.stdout + p.stderr).strip()))
+        try:
+            with open(report, encoding="utf-8") as f:
+                return read(json.load(f))
+        except (OSError, ValueError) as e:
+            raise KiCadError("cannot read KiCad's DRC report %s: %s" % (report, e)) from e
 
 
 def read(rep):
     """KiCad's JSON report -> list of violations"""
-    if not isinstance(rep.get("violations"), list) or not isinstance(rep.get("unconnected_items"), list):
-        raise KiCadError("cannot read KiCad's DRC report; this KiCad version is not supported yet")
-    return [{"type": v["type"], "error": v.get("severity") == "error",
-             "items": [{"uuid": i.get("uuid", ""), "x": i["pos"]["x"], "y": i["pos"]["y"]} for i in v.get("items", []) if "pos" in i]}
-            for v in rep["violations"] + rep["unconnected_items"] if not v.get("excluded")]
+    def coordinate(x):
+        return type(x) is int or (type(x) is float and math.isfinite(x))
+
+    bad = "cannot read KiCad's DRC report"
+    if not isinstance(rep, dict) or not all(isinstance(rep.get(k), list) for k in ("violations", "unconnected_items")):
+        raise KiCadError(bad + ": expected lists of violations and unconnected items")
+    # summary() counts open connections by type, not by the list they came from.
+    if any(not isinstance(v, dict) or v.get("type") != "unconnected_items" for v in rep["unconnected_items"]):
+        raise KiCadError(bad + ": invalid unconnected item")
+    out = []
+    for v in rep["violations"] + rep["unconnected_items"]:
+        if not isinstance(v, dict) or not isinstance(v.get("excluded", False), bool):
+            raise KiCadError(bad + ": invalid violation")
+        if v.get("excluded") or v.get("severity") == "exclusion":
+            continue
+        if (not isinstance(v.get("type"), str) or not v["type"] or v.get("severity") not in ("error", "warning")
+                or not isinstance(v.get("items", []), list)):
+            raise KiCadError(bad + ": invalid violation")
+        items = []
+        for i in v.get("items", []):
+            if not isinstance(i, dict) or not isinstance(i.get("uuid", ""), str):
+                raise KiCadError(bad + ": invalid item")
+            if "pos" in i:
+                p = i["pos"]
+                if not isinstance(p, dict) or not all(coordinate(p.get(k)) for k in ("x", "y")):
+                    raise KiCadError(bad + ": invalid item position")
+                items.append({"uuid": i.get("uuid", ""), "x": p["x"], "y": p["y"]})
+        out.append({"type": v["type"], "error": v["severity"] == "error", "items": items})
+    return out
 
 
 def summary(vio):

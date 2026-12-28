@@ -1,8 +1,10 @@
 """Checks reading and writing boards in the styles of KiCad 7, 10 and 11, and both kinds of DRC report.  Needs no KiCad."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -98,18 +100,70 @@ REPORT = """** Drc report for board.kicad_pcb **
 
 
 def test_reports():
+    empty = """** Drc report for board.kicad_pcb **
+** Found 0 DRC violations **
+** Found 0 unconnected pads **
+** End of Report **
+"""
+    assert not drc.read(swig.parse(empty))
     for word in ("Severity: ", ""):                 # KiCad 7, KiCad 8 and 9
-        rep = swig.parse(REPORT % ((word,) * 3))
+        text = REPORT % ((word,) * 3)
+        rep = swig.parse(text)
         vio = drc.read(json.loads(json.dumps(rep)))
         s = drc.summary(vio)
         assert (s["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"]) == (1, 1, 0, 1), s
         assert drc.spots(vio) == [(7.0, 8.0), (9.0, 8.0)]
         assert [swig.net_of(i["description"]) for v in rep["violations"] for i in v["items"]] == ["DATA[0]", "/A/B", "GND"]
+        for bad in (text.split("[unconnected_items]")[0], text.split("** End")[0],
+                    text.replace("Found 2 DRC", "Found 1 DRC"), text.replace("Found 1 unconnected", "Found 2 unconnected"),
+                    text.replace("[unconnected_items]", "[open]"), text.replace("; " + word + "error", "")):
+            try:
+                swig.parse(bad)
+            except SystemExit as e:
+                assert "cannot read" in str(e)
+            else:
+                raise AssertionError(bad)
     assert swig.report_name("/BUS{slash}A{unknown}") == "/BUS/A{unknown}"
+
+
+def test_check(tmp):
+    tool = drc.KiCad.__new__(drc.KiCad)              # no discovery or KiCad installation needed
+    report = os.path.join(tmp, "drc.json")
+
+    def sample(**fields):
+        entry = {"type": "clearance", "severity": "error", **fields}
+        return json.dumps({"violations": [entry, {"excluded": True}, {"severity": "exclusion"}], "unconnected_items": []})
+
+    def check(text, status=0):
+        def run(cmd):
+            assert not os.path.exists(report)       # a stale report must not count
+            if text is not None:
+                with open(report, "w") as f:
+                    f.write(text)
+            return subprocess.CompletedProcess(cmd, status, "", "check failed" if status else "")
+
+        with patch.object(drc, "run", run):
+            return tool.check("board.kicad_pcb", report)
+
+    for kind in ("cli", "pcbnew"):
+        tool.kind, tool.cmd = kind, [kind]
+        assert check(sample()) == [{"type": "clearance", "error": True, "items": []}]
+        missing = '{"violations": [], "unconnected_items": [{"type": "unconnected_items", "severity": "error"}]}'
+        assert drc.summary(check(missing))["unconnected"] == 1
+        wrong_type = missing.replace('"type": "unconnected_items"', '"type": "open"')
+        for text, code in [(wrong_type, 0), (sample(), 5), (None, 0), ("{", 0), ("[]", 0), (sample(severity=None), 0),
+                           (sample(type=[]), 0), (sample(items=[None]), 0), (sample(items=[{"pos": {"x": 0}}]), 0)]:
+            try:
+                check(text, code)
+            except drc.KiCadError as e:
+                assert not code or ("exit 5" in str(e) and "check failed" in str(e))
+            else:
+                raise AssertionError((kind, text, code))
 
 
 with tempfile.TemporaryDirectory() as tmp:
     for args in boards(tmp):
         test_board(*args)
+    test_check(tmp)
 test_reports()
 print("ok: boards of KiCad 7, 10 and 11, DRC reports")

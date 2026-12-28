@@ -1,0 +1,10 @@
+{
+  "auto": ["OUT1", "OUT2"],
+  "manual": ["PWM"],
+  "power": [],
+  "planes": {},
+  "grid_mm": 0.05,
+  "via_cost": 35,
+  "smooth": false,
+  "audit": {"widths_mm": {"OUT1": 0.2, "OUT2": 0.2, "PWM": 0.2}}
+}

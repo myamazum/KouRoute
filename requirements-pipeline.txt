@@ -1,0 +1,4 @@
+# Verified on CPython 3.12, Linux x86_64 with the 0.25.1 PCM release.
+numpy==2.3.5
+scipy==1.17.0
+shapely==2.2.0

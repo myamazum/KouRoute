@@ -11,22 +11,24 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 
 from . import __version__
 from . import geometry as G
 from . import wide
-from .board import Board
+from .board import Board, BoardError
 from .config import matches
 from .export_grid import WIDE, Grid, export, split_layers
+from .output import publish, route_paths
 from .render import render_placement
+from .reroute import grouped
 from .sexpr import Node
 
 GRID, COARSE, ROUNDS = 0.05, 0.1, 8                 # mm: masks for kpl, trial routing; rounds of the trial routing
@@ -559,23 +561,35 @@ FIGURES = ("wire %(wire).0f mm, crossings %(crossings)d, supply pins to capacito
 
 def cmd_place(a, cfg):
     from .cli import binary, copy_rules
-    kpl, pfr, src, t0 = binary("kpl"), binary("pfr"), os.path.abspath(a.board), time.time()
-    out = os.path.abspath(a.output or os.path.splitext(src)[0] + "_placed.kicad_pcb")
-    if out == src:
+    src = Path(os.path.abspath(a.board))
+    if a.output and Path(os.path.abspath(a.output)) == src:
         sys.exit("the output must not overwrite the input board")
-    stem, b = os.path.splitext(out)[0], Board(src)
-    work = stem + "_kouroute"
+    out, work = route_paths(src, a.output or src.with_name(src.stem + "_placed.kicad_pcb"), None)
+    b = Board(str(src))
     if b.tracks and not a.drop_tracks:
         sys.exit("the board has %d tracks and vias, which do not fit any more once parts move.\n"
                  "Place first and draw tracks afterwards, or add --drop-tracks to leave them out of the new board." % len(b.tracks))
+    # Removing a grouped track would leave dangling UUIDs. The placer cannot
+    # retain locked copper or regenerate tuning patterns after moving a part.
+    members = grouped(b)
+    if b.generated or any(t.node.flag("locked") or t.uid in members for t in b.tracks):
+        raise BoardError("place cannot discard locked or grouped tracks, vias or tuning patterns")
+    for zone in b.zones:
+        if zone.name == WIDE and zone.node is not None:
+            uid = zone.node.val("uuid", zone.node.val("tstamp", ""))
+            if zone.node.flag("locked") or uid in members:
+                raise BoardError("place cannot discard locked or grouped wide copper zones")
+    kpl, pfr, t0 = binary("kpl"), binary("pfr"), time.time()
+    work.mkdir(parents=True)
+    track_count = len(b.tracks)
     if cfg["place"]["at"]:                          # connectors, holes and whatever else has a set place
         first = os.path.join(work, "at.kicad_pcb")
-        os.makedirs(work, exist_ok=True)
         put(b, cfg["place"], first)
         copy_rules(src, first)
         b = Board(first)
         print("parts put where the settings say: %d" % len(cfg["place"]["at"]))
     mov, info = problem(b, cfg, work)
+    info["dropped_tracks_and_vias"] = track_count
     placed_at = {r["part"] for r in cfg["place"]["at"]}
     heap = bool(placed_at) or any(beside(b, p) for p in mov)         # then there is no old placement to compare with
     for line in clashes(b, placed_at):
@@ -609,21 +623,32 @@ def cmd_place(a, cfg):
         print("wide copper, %d strips (as wide as asked + narrower + not possible):" % len(rows[-1][1]["strips"]))
         print("    " + ", ".join("%s %d+%d+%d" % ((n,) + tuple(wide.count(t["strips"]))) for n, t in rows))
     best, test = min(zip(good, tests[1:]), key=lambda v: difficulty(v[1], v[0]["new"]))
-    if os.path.dirname(out):
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-    shutil.copyfile(best["path"], out)
-    copy_rules(src, out)
+    chosen = Path(best["path"])
+    placed = parts(Board(str(chosen)))
+    files = [(chosen, out)]
+    for ext in (".kicad_pro", ".kicad_dru"):
+        sidecar = chosen.with_suffix(ext)
+        if sidecar.is_file():
+            files.append((sidecar, out.with_suffix(ext)))
     overlaps = best["new"]["hard"] > 1e-6
     figures = [dict({k: v for k, v in r.items() if k in ("wire", "crossings", "decap", "near", "apart", "aligned", "parts")}, **t) if t else None
                for r, t in ((best["now"], tests[0]), (best["new"], test))]
-    with open(stem + "_result.json", "w") as f:
+    result = work / "placement.json"
+    with result.open("w", encoding="utf-8") as f:
         json.dump(dict(info, seed=best["seed"], overlaps=overlaps, before=figures[0], after=figures[1], version=__version__,
                        seconds=round(time.time() - t0, 1)), f, indent=1, ensure_ascii=False)
     if not a.no_render:
-        old, new = Board(start), Board(out)
-        render_placement(b, None if heap else parts(b), parts(new), [p.ref in placed_at or any(p.node is m.node for m in mov) for p in parts(b)], stem + ".svg", [[z for z in v.zones if z.name == WIDE] for v in (old, new)])
-    print("\n%s\n  seed %d, %.0f s.  Look at %s, then run kouroute route." % (out, best["seed"], time.time() - t0, os.path.basename(stem) + ".svg"))
-    far = too_far(parts(Board(out)), grounds(split_layers(b, cfg)[1]), cfg["place"])
+        old, new = Board(start), Board(str(chosen))
+        svg = work / "placement.svg"
+        render_placement(b, None if heap else parts(b), parts(new),
+                         [p.ref in placed_at or any(p.node is m.node for m in mov) for p in parts(b)],
+                         svg, [[z for z in v.zones if z.name == WIDE] for v in (old, new)])
+        files.append((svg, out.with_suffix(".svg")))
+    far = too_far(placed, grounds(split_layers(b, cfg)[1]), cfg["place"])
+    files.append((result, out.with_name(out.stem + "_result.json")))
+    publish(files)
+    preview = out if a.no_render else out.with_suffix(".svg")
+    print("\n%s\n  seed %d, %.0f s.  Look at %s before routing." % (out, best["seed"], time.time() - t0, preview.name))
     for d, goal, ref, other, net in far[:8]:
         print("  %s is %.1f mm from %s on %s; the goal was %g mm" % (ref, d, other, net, goal))
     if len(far) > 8:

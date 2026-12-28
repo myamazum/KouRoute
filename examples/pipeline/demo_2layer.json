@@ -1,0 +1,37 @@
+{
+  "auto": [
+    "A0",
+    "A1",
+    "BTN",
+    "GND",
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "RX",
+    "SCL",
+    "SDA",
+    "TX",
+    "VCC"
+  ],
+  "manual": [],
+  "planes": {},
+  "power": [
+    "GND",
+    "VCC"
+  ],
+  "grid_mm": 0.05,
+  "via_cost": 35,
+  "smooth": true,
+  "audit": {
+    "widths_mm": {
+      "GND": 0.2,
+      "VCC": 0.2
+    },
+    "via_pad_gap_mm": 0.05
+  }
+}
