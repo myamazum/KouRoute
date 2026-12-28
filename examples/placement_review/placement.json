@@ -1,0 +1,5 @@
+{
+  "pairs": [{"a": "TP1.1", "b": "TP2.1", "max_mm": 14.0, "same_side": true}],
+  "courtyard_gap_mm": 0.2,
+  "edge_gap_mm": 0.5
+}
