@@ -63,6 +63,50 @@
 | `router.reroute_all` | `false` | 毎回すべてのネットを引き直す（遅い） |
 | `router.max_expand` | 6000000 | 1回の探索で調べるマスの上限 |
 
+### 部品の配置
+
+`"place": { ... }` の中に書きます。`kouroute place` だけが使い、`route` は読みません。
+
+| 項目 | 既定値 | 意味 |
+|---|---|---|
+| `parts` | `["*[RCL]_0402*", "*[RCL]_0201*"]` | 動かす部品。フットプリントの名前か部品番号。パッドが2つの表面実装部品だけが対象で、KiCadでロックした部品は動かさない |
+| `large` | なし | 動かしてよい大きな部品。ICやFETなど、パッドがいくつあってもよい。フットプリントの名前か部品番号。例 `["U*", "Q*"]`。コネクタ、取り付け穴、線を付けるパッドは入れない |
+| `at` | なし | 決めた座標に置く部品。例 `[{"part": "J1", "x": 17, "y": 24.4, "angle": 90}]`。最初にそこへ置き、あとは動かさない。`x` と `y` は部品（コートヤード）の中央で、KiCadと同じ座標（下が正）。`angle` は90の倍数で、KiCadと同じく左回り。面は変わらない |
+| `stay` | なし | `parts` や `large` に合っても動かさない部品番号 |
+| `near` | 下の説明 | 近くに置く部品の組。書くと既定値と入れ替わる |
+| `apart` | なし | 離しておく部品の組。例 `[{"part": "L*", "from": "Y*", "mm": 5}]`。外形どうしの距離で、目標 |
+| `short` | なし | とくに短くしたいネット。例 `[{"nets": "MOTOR_*", "weight": 3}]`。重みは、ほかの線の何倍に数えるか |
+| `wide` | なし | 大きな電流のネットに、太い銅箔の道を空けて描く。下の説明 |
+| `mirror` | `""` | いま鏡写しの位置にある部品の対称を保つ。`"x"`（左右）、`"y"`（上下）、`"xy"`（両方） |
+| `center` | 取り付け穴の平均。なければ基板の中央 | 対称の中心 `[x, y]` |
+| `gap_mm` | 0.2 | 部品の外形（コートヤード）どうしの最小の隙間 |
+| `ic_gap_mm` | 0.6 | ICとコネクタ（パッド5つ以上。動かす大きな部品では、4つ以上のネットにつながるもの）との最小の隙間。ビアが1つ入る広さにする |
+| `good_gap_mm` | 0.5 | できればあけたい隙間 |
+| `escape_mm` | 1.3 | ICとコネクタのまわりで、できれば部品を置かない幅 |
+| `edge_mm` | 0.3 | 基板の縁から部品まで |
+| `supplies` | 自動 | 電源のネット。`+` で始まる名前、面のネット、GNDとの間にコンデンサが2つ以上あるネットは、書かなくても電源とみなす |
+| `keepouts` | なし | 部品を置かない四角。例 `{"side": "F", "box": [x1, y1, x2, y2]}`。座標はKiCadと同じ。`mirror` があれば鏡写しの場所にも置かない |
+
+`near` の1行に書けるもの:
+
+- `part`、`to`: 部品番号。`part` を `to` のパッドの近くに置く。同じネットでつながっているものだけが対象
+- `mm`: パッドの中心どうしの距離の目標
+- `nets`: ネットを絞るとき。例 `"GATE*"`
+- `weight`: ほかの目標より強くしたいとき。既定値は1
+- 既定値は、水晶の負荷容量（`C*` を `X*` と `Y*` から3mm）、水晶（`X*` と `Y*` を `U*` から6mm。`large` に入れたとき）、名前に `FB` を含むネットの抵抗（`R*` を `U*` から3.5mm）
+
+`wide` の1行に書けるもの:
+
+- `nets`: ネット。例 `"MOTOR_*"`
+- `parts`: 銅箔でつなぐ部品。例 `["Q*", "J*"]`。1つのネットにつき8個まで
+- `width`: 幅の目標（mm）
+- `side`: 面。`"F"`（表、既定値）か `"B"`（裏）
+- `clearance`: ほかの銅箔との間隔。既定値は0.2mm
+
+`place` は、この道を空けて部品を置き、できた基板に `wide copper` という名前のゾーンとして描きます。`route` は、このゾーンを動かさない銅箔として扱い、ほかの線もビアも通しません。道がないときは狭くし、それも無理なら描かずに画面に出します。幅が電流に足りるかは計算しません。
+
+KiCadで描いた「フットプリントを禁止」のルールエリアも守ります。
+
 ## English
 
 One JSON file. Anything left out comes from the board's design rules (`.kicad_pro`) or from the defaults below; a board can be routed with no settings file. Keys starting with `_` are ignored. Lengths are in mm.
@@ -104,3 +148,33 @@ Keys of a `net_rules` entry: `nets` (names with `*` and `?`; the part after the 
 | `router.via_cost` | 10 | Price of a via, in cells |
 | `router.greedy`, `router.reroute_all` | `false` | Never allow overlaps; reroute every net in every iteration |
 | `router.max_expand` | 6000000 | Cells one search may visit |
+
+### Placement
+
+These go inside `"place": { ... }`. Only `kouroute place` uses them; `route` does not.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `parts` | `["*[RCL]_0402*", "*[RCL]_0201*"]` | Parts to place, by footprint name or reference. Only surface-mount parts with two pads; parts locked in KiCad stay |
+| `large` | none | Large parts that may move: ICs, transistors and so on, with any number of pads, by footprint name or reference, e.g. `["U*", "Q*"]`. Leave out connectors, mounting holes and pads for wires |
+| `at` | none | Parts with a set place, e.g. `[{"part": "J1", "x": 17, "y": 24.4, "angle": 90}]`. They are put there first and then stay. `x` and `y` are the middle of the part (its courtyard) in KiCad's coordinates, y going down; `angle` is a multiple of 90, counterclockwise as in KiCad. The side does not change |
+| `stay` | none | References that stay although they match `parts` or `large` |
+| `near` | see below | Parts that belong close together; replaces the default list |
+| `apart` | none | Parts to keep away from each other, e.g. `[{"part": "L*", "from": "Y*", "mm": 5}]`; a goal, from courtyard to courtyard |
+| `short` | none | Nets that should be especially short, e.g. `[{"nets": "MOTOR_*", "weight": 3}]`; the weight says how many times their length counts |
+| `wide` | none | Keep room for wide copper on nets with a high current, and draw it; see below |
+| `mirror` | `""` | Keep parts mirrored that are mirrored now: `"x"` (left and right), `"y"` (top and bottom), `"xy"` (both) |
+| `center` | middle of the mounting holes, or of the board | `[x, y]` of the mirror axes |
+| `gap_mm` | 0.2 | Smallest gap between two courtyards |
+| `ic_gap_mm` | 0.6 | The same next to ICs and connectors (5 pads or more; among large parts that move, those on 4 nets or more); make it wide enough for a via |
+| `good_gap_mm` | 0.5 | The gap to aim for |
+| `escape_mm` | 1.3 | Room around ICs and connectors that is better left free |
+| `edge_mm` | 0.3 | Part to board edge |
+| `supplies` | found automatically | Supply nets. Names that start with `+`, plane nets, and nets with two or more capacitors to ground count without being listed |
+| `keepouts` | none | Boxes without parts, e.g. `{"side": "F", "box": [x1, y1, x2, y2]}`, in KiCad's coordinates; mirrored if `mirror` is set |
+
+Keys of a `near` entry: `part` and `to` (references; `part` is kept close to a pad of `to` on the same net), `mm` (the goal, from pad centre to pad centre), `nets` to narrow it down, and `weight` (default 1) to make it stronger than others. The default covers crystal load capacitors (`C*` to `X*` and `Y*`, 3 mm), crystals (`X*` and `Y*` to `U*`, 6 mm, if they are in `large`) and resistors on nets with `FB` in their name (`R*` to `U*`, 3.5 mm).
+
+Keys of a `wide` entry: `nets`, `parts` (the parts to join, at most 8 per net, e.g. `["Q*", "J*"]`), `width` (the goal in mm), `side` (`"F"`, the default, or `"B"`) and `clearance` (default 0.2). `place` keeps the way free and draws it as a zone called `wide copper`. `route` treats that zone as fixed copper and takes neither tracks nor vias of other nets through it. Where there is not enough room the copper gets narrower; where there is none, it is left out and you are told. Whether the width is enough for the current is not calculated.
+
+Rule areas drawn in KiCad that forbid footprints are respected as well.

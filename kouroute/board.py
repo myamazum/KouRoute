@@ -45,9 +45,9 @@ class Track:
 
 
 class Zone:
-    def __init__(self, net, layers, outline, fills, keep_tracks, keep_vias, rule, priority):
+    def __init__(self, net, layers, outline, fills, keep_tracks, keep_vias, rule, priority, name="", node=None):
         self.net, self.layers, self.outline, self.fills, self.priority = net, layers, outline, fills, priority
-        self.keep_tracks, self.keep_vias, self.rule = keep_tracks, keep_vias, rule
+        self.keep_tracks, self.keep_vias, self.rule, self.name, self.node = keep_tracks, keep_vias, rule, name, node
 
 
 class Board:
@@ -161,7 +161,7 @@ class Board:
             fills.setdefault(self.names.get(f.val("layer"), f.val("layer")), []).append(ring(f))
         return Zone(net, self._layers(n), [ring(p) for p in n.all("polygon")], fills,
                     rule is not None and rule.val("tracks") == "not_allowed", rule is not None and rule.val("vias") == "not_allowed",
-                    rule is not None, int(n.val("priority", 0)))
+                    rule is not None, int(n.val("priority", 0)), n.val("name", ""), n)
 
     @staticmethod
     def _place(x, y, place):
@@ -169,7 +169,9 @@ class Board:
         x, y = G.rotate(x, y, a)
         return px + x, py + y
 
-    def _footprint(self, n, edge):
+    @staticmethod
+    def where(n):
+        """x, y and angle of a footprint"""
         t = n.get("transform")
         if t is not None:
             if any(abs(v - 1) > 1e-9 for v in t.nums("scale", [1, 1])):
@@ -177,7 +179,10 @@ class Board:
             at = t.nums("translate") + (t.nums("rotate") or [0])
         else:
             at = n.nums("at", [0, 0])
-        place = (at[0], at[1], at[2] if len(at) > 2 else 0.0)
+        return at[0], at[1], at[2] if len(at) > 2 else 0.0
+
+    def _footprint(self, n, edge):
+        place = self.where(n)
         for c in n[1:]:
             if not isinstance(c, Node) or not c:
                 continue
@@ -318,15 +323,16 @@ class Board:
         self.drawings.append((lays, self._net(n), polys))
 
     # ---------- changing ----------
-    def add_zone(self, net, layer, clearance=0.2, min_width=0.2, priority=0, pads="thermal"):
+    def add_zone(self, net, layer, clearance=0.2, min_width=0.2, priority=0, pads="thermal", outlines=None, name=""):
+        """A zone over the whole board, or with the given outlines"""
         head = '(net %s) (net_name %s)' % (self.by_name[net], quote(net)) if self.numbers else "(net %s)" % quote(net)
         conn = {"thermal": "", "solid": " yes", "none": " no"}[pads]
-        for o in self.outlines:
-            self.added.append('(zone %s (layer "%s") %s (hatch edge 0.5) (priority %d) (connect_pads%s (clearance %g)) (min_thickness %g)\n'
+        for o in outlines or self.outlines:
+            self.added.append('(zone %s (layer "%s") %s%s (hatch edge 0.5) (priority %d) (connect_pads%s (clearance %g)) (min_thickness %g)\n'
                               '    (fill yes (thermal_gap 0.2) (thermal_bridge_width %g))\n    (polygon (pts %s))\n  )'
-                              % (head, layer, self._id(str(uuid.uuid4())), priority, conn, clearance, min_width, max(0.2, min_width),
+                              % (head, layer, self._id(str(uuid.uuid4())), " (name %s)" % quote(name) if name else "", priority, conn, clearance, min_width, max(0.2, min_width),
                                  " ".join("(xy %.6f %.6f)" % p for p in o)))
-            self.zones.append(Zone(net, [layer], [o], {}, False, False, False, priority))
+            self.zones.append(Zone(net, [layer], [o], {}, False, False, False, priority, name))
 
     def _id(self, uid):
         return "(tstamp %s)" % uid if self.version <= 20221018 else "(uuid %s)" % quote(uid)

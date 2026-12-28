@@ -11,6 +11,8 @@ import numpy as np
 from . import geometry as G
 from .config import matches, rule_for
 
+WIDE = "wide copper"                                  # name of the zones that kouroute place draws for high currents
+
 
 class Rules:
     """Width, spacing and via of each net: settings file first, then the board's net class."""
@@ -245,9 +247,9 @@ def export(b, out_dir, cfg, retry=False, *, only_nets=None):
                 for poly in z.fills.get(layer, []):
                     j, i, m = gr.mask(poly)
                     pmask[j:j + m.shape[0], i:i + m.shape[1]][m] |= 1 << (pnum[z.net] - 1)
-            elif layer in layers and matches(z.net, cfg["fixed_zones"]):
+            elif layer in layers and (z.name == WIDE or matches(z.net, cfg["fixed_zones"])):
                 for poly in z.fills.get(layer, []):
-                    cells = stamp([poly], z.net, layers.index(layer), block_vias=not cfg["vias_through_fixed_zones"])
+                    cells = stamp([poly], z.net, layers.index(layer), block_vias=z.name == WIDE or not cfg["vias_through_fixed_zones"])
                     add_item(z.net, cells, pad=None, plane=False)
 
     # board edge and cut-outs
