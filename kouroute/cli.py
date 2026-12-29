@@ -280,10 +280,13 @@ def main(argv=None):
     mode.add_argument("--plan-only", action="store_true", help="assess and propose scopes without routing")
     mode.add_argument("--compare", action="store_true", help="also test PFR without selecting its output")
     mode.add_argument("--check-board", help="verify one edited copy, detecting the modified nets")
-    from . import doctor
+    from . import doctor, pareto
+    pareto.arguments(sub.add_parser("pareto", help="compare trace length and loop areas across checked pipeline runs"))
     doctor.register(sub)
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "pareto":
+            return pareto.execute(a)
         if a.cmd == "doctor":
             return doctor.run(a)
         if a.cmd in ("placement", "revise", "relocate"):

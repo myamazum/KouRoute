@@ -49,6 +49,7 @@ In [this example](docs/partial.en.md) 1 mm of the 14 mm OUT1 trace crosses a gap
 | [Create a plan](docs/pipeline.en.md) | `init-plan` | All nets initially allow new routing. Identify power nets and copper to protect. |
 | [Route and compare boards](docs/pipeline.en.md) | `pipeline` | Route with KRT. Add `--compare` to test the built-in router or `--with-schematic` to check the schematic. |
 | [Check a routed board](docs/pipeline.en.md) | `pipeline --audit-only` | Existing zones, widths, separation and reference coverage |
+| [Compare trace length and switching-loop area](docs/pareto.en.md) | `pareto` | Pareto fronts and loop geometry for checked alternatives from the same base board |
 | [Measure placement](docs/revision.en.md) | `placement` | Courtyard, edge and pad distances |
 | [Review one move or rotation at a time](docs/relocate.en.md) | `relocate` | Independent previews for eligible parts. Combinations are untested. |
 | [Place small parts and ICs](docs/builtin.en.md#let-it-place-the-small-parts-too) | `place` | Compare trial routes before detailed routing |

@@ -11,7 +11,7 @@ LOCAL = re.compile(rb"/(?:home|workspace|Users|mnt/data)/[^/\s]+/|[A-Za-z]:[\\/]
 SECRET = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{30,}")
 BLOCK = re.compile(r"^```(\w*)[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
 PAIRS = ["README"] + ["docs/" + name for name in
-                      ("commands", "development", "krt-concurrency", "partial", "pipeline", "relocate", "revision")]
+                      ("commands", "development", "krt-concurrency", "pareto", "partial", "pipeline", "relocate", "revision")]
 
 
 def git(*args, data=None):

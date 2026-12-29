@@ -57,6 +57,7 @@ python -m kouroute revise "$P/gap.kicad_pcb" -c "$P/plan.json" --policy "$P/poli
 
 - [`init-plan`](pipeline.ja.md) は `-o` で新規のJSONを指定します。初期状態では全ネットへの追加配線を許可します。例ではひな形を保存し、検査には記入済みの設定を使います。
 - [`pipeline`](pipeline.ja.md) は `-c` に配線計画を指定します。通常はKRTで配線します。切替は `--prepare-only`（準備）、`--audit-only`（単独検査）、`--check-board FILE`（元設計と照合）、`--compare`（PFRと比較）から1つです。成功は0、不合格またはKRTの合格案なしは1。`accepted` のときだけ採用案が `selected/` に入ります。
+- [`pareto`](pareto.ja.md) は検査済みの配線候補を比較します。`--loops FILE --out-dir NEW LABEL=DIR ...` を指定し、`pareto.html` で散布図を確認します。JSONとCSVも出力します。パレート最適解があれば0、比較できる候補がなければ1、入力・実行エラーは2です。
 - [`revise`](revision.ja.md) は配線済み基板の変更範囲を `-c` と `--policy` で制限します。`--plan-only`、`--check-board FILE`、`--compare` は相互に排他です。[`--partial`](partial.ja.md) はネット内の区間を探索し、比較時以外はKRTを使いません。`planned`、`checked`、`kept`（元基板を維持）、`selected` は0。`blocked`、`rejected`、`no_solution` は1です。
 - `pipeline` と `revise` は `--with-schematic` でERCと回路図照合を追加できます。`--krt` はZIP、`--timeout` はKRTの1工程あたりの秒数（既定300）です。
 

@@ -23,6 +23,7 @@ flowchart TD
 |---|---|---|
 | Load project and rules | [project.py](../kouroute/project.py), [plan.py](../kouroute/plan.py). Reject missing or conflicting inputs before routing. | [test_project.py](../tests/test_project.py), [test_plan.py](../tests/test_plan.py) |
 | Run KRT and select a route | [krt.py](../kouroute/krt.py), [pipeline.py](../kouroute/pipeline.py). Verify the output of the external process. | [test_pipeline.py](../tests/test_pipeline.py), [run_pipeline.py](../tests/run_pipeline.py) |
+| Compare length and switching-loop area | [loopcheck.py](../kouroute/loopcheck.py) measures the closed path. [pareto.py](../kouroute/pareto.py) computes the fronts. | [test_pareto.py](../tests/test_pareto.py), [KiCad example](pareto.en.md) |
 | Retain copper and measure reference coverage | [flight_audit.py](../kouroute/flight_audit.py), [return_path.py](../kouroute/return_path.py). Measure after refill. | [test_flight_audit.py](../tests/test_flight_audit.py), [test_return_path.py](../tests/test_return_path.py) |
 | Revise whole nets | [scope.py](../kouroute/scope.py), [revision.py](../kouroute/revision.py), [regression.py](../kouroute/regression.py). Compare allowed and actual changes. | [run_revision.py](../tests/run_revision.py) |
 | Revise one interval | [spans.py](../kouroute/spans.py), [corridor.py](../kouroute/corridor.py), [partial.py](../kouroute/partial.py). Check endpoints and retained tracks. | [run_partial.py](../tests/run_partial.py) |

@@ -31,6 +31,7 @@ test-pipeline:
 	$(PYTHON) tests/test_version.py
 	$(PYTHON) tests/test_flight_audit.py
 	$(PYTHON) tests/test_pipeline.py
+	$(PYTHON) tests/test_pareto.py
 	$(PYTHON) tests/test_return_path.py
 	$(PYTHON) tests/test_reference.py
 	$(PYTHON) tests/test_project.py

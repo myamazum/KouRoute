@@ -201,6 +201,8 @@ Look up the signal by name under `stages[].metrics.reference[].by_net`. When eit
 4. **Run the checks.** Open connections, DRC errors, exclusions, schematic mismatches or violations found by `flight_audit.py` disqualify a candidate. Disabled critical DRC checks also stop processing. Review warnings separately.
 5. **Choose a result.** Among passing KRT candidates, minimise DRC warnings, total vias, trace length outside same-net pads and number of trace elements, in that order. Round length to 0.000001 mm for this comparison. An exact tie keeps the earlier candidate. This order does not predict electrical performance.
 
+To compare trace length and switching-loop area after inspection, run [`pareto`](pareto.en.md) on one or more output directories. This leaves the selected board unchanged.
+
 A matching `.kicad_dru` is read even without a schematic. `project.py` checks the `(version 1)` declaration, rule structure and presence of constraints. KiCad interprets expressions, constraint names and values. Check custom rules separately using a known violation.
 
 | File or directory | Contents |
