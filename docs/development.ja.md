@@ -24,6 +24,7 @@ flowchart TD
 | プロジェクトと設計規則の読込み | [project.py](../kouroute/project.py)、[plan.py](../kouroute/plan.py)。不足や矛盾を配線前に検出する | [test_project.py](../tests/test_project.py)、[test_plan.py](../tests/test_plan.py) |
 | KRTの起動と配線候補の採否 | [krt.py](../kouroute/krt.py)、[pipeline.py](../kouroute/pipeline.py)。外部プロセスの出力も検査する | [test_pipeline.py](../tests/test_pipeline.py)、[run_pipeline.py](../tests/run_pipeline.py) |
 | 配線長と転流ループ面積の比較 | [loopcheck.py](../kouroute/loopcheck.py) で閉路を測り、[pareto.py](../kouroute/pareto.py) で候補を比較する | [test_pareto.py](../tests/test_pareto.py)、[KiCadでの再現手順](pareto.ja.md) |
+| 転流ループの配線探索 | [loop_search.py](../kouroute/loop_search.py) で経路を探索し、[pareto_route.py](../kouroute/pareto_route.py) で候補を検査する | [全列挙との比較](../tests/test_loop_search.py)、[KiCad統合試験](../tests/run_pareto_route.py) |
 | 既存配線の保持と基準面 | [flight_audit.py](../kouroute/flight_audit.py)、[return_path.py](../kouroute/return_path.py)。再充填後の形状で測る | [test_flight_audit.py](../tests/test_flight_audit.py)、[test_return_path.py](../tests/test_return_path.py) |
 | ネット単位の修正 | [scope.py](../kouroute/scope.py)、[revision.py](../kouroute/revision.py)、[regression.py](../kouroute/regression.py)。変更を許可したネットと実際の変更を比較する | [run_revision.py](../tests/run_revision.py) |
 | ネット内の一部の修正 | [spans.py](../kouroute/spans.py)、[corridor.py](../kouroute/corridor.py)、[partial.py](../kouroute/partial.py)。固定端点と残した配線を検証する | [run_partial.py](../tests/run_partial.py) |
@@ -64,6 +65,7 @@ make verify PYTHON=python OUT=out/verify-01
 | `project/` | 階層回路図、ローカルライブラリ、カスタムルールを検査し、回路図と基板の差異や欠落を検出する |
 | `revision/` | 配置制約違反で処理を止め、許可したネットの範囲内で再配線し、固定した配線を照合する |
 | `partial/` | 部品移動候補を生成し、切れ目をまたぐ信号線の迂回と残りの配線の保持を確認する |
+| `pareto-route/` | 降圧回路とESCの非支配点、障害物、解なし、探索中断を `search.json` と照合する |
 
 異常入力の試験では `failed` や `rejected` が表示されます。一括試験は終了コード0と最終行の `PASS verify` の両方を確認します。途中で停止したら、該当ディレクトリの `result.json` にある `error`、`stages`、同じ場所の `report.html` を確認します。原因を直して新しい `OUT` で再実行してください。
 

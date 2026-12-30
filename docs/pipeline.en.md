@@ -203,6 +203,8 @@ Look up the signal by name under `stages[].metrics.reference[].by_net`. When eit
 
 To compare trace length and switching-loop area after inspection, run [`pareto`](pareto.en.md) on one or more output directories. This leaves the selected board unchanged.
 
+For one open switching-loop leg, [`pareto-route`](pareto.en.md) generates paths that minimize length and area jointly.
+
 A matching `.kicad_dru` is read even without a schematic. `project.py` checks the `(version 1)` declaration, rule structure and presence of constraints. KiCad interprets expressions, constraint names and values. Check custom rules separately using a known violation.
 
 | File or directory | Contents |

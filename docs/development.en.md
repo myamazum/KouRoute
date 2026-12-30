@@ -24,6 +24,7 @@ flowchart TD
 | Load project and rules | [project.py](../kouroute/project.py), [plan.py](../kouroute/plan.py). Reject missing or conflicting inputs before routing. | [test_project.py](../tests/test_project.py), [test_plan.py](../tests/test_plan.py) |
 | Run KRT and select a route | [krt.py](../kouroute/krt.py), [pipeline.py](../kouroute/pipeline.py). Verify the output of the external process. | [test_pipeline.py](../tests/test_pipeline.py), [run_pipeline.py](../tests/run_pipeline.py) |
 | Compare length and switching-loop area | [loopcheck.py](../kouroute/loopcheck.py) measures the closed path. [pareto.py](../kouroute/pareto.py) computes the fronts. | [test_pareto.py](../tests/test_pareto.py), [KiCad example](pareto.en.md) |
+| Route one loop leg | [loop_search.py](../kouroute/loop_search.py) searches paths. [pareto_route.py](../kouroute/pareto_route.py) checks copies. | [Exhaustive comparison](../tests/test_loop_search.py), [KiCad integration](../tests/run_pareto_route.py) |
 | Retain copper and measure reference coverage | [flight_audit.py](../kouroute/flight_audit.py), [return_path.py](../kouroute/return_path.py). Measure after refill. | [test_flight_audit.py](../tests/test_flight_audit.py), [test_return_path.py](../tests/test_return_path.py) |
 | Revise whole nets | [scope.py](../kouroute/scope.py), [revision.py](../kouroute/revision.py), [regression.py](../kouroute/regression.py). Compare allowed and actual changes. | [run_revision.py](../tests/run_revision.py) |
 | Revise one interval | [spans.py](../kouroute/spans.py), [corridor.py](../kouroute/corridor.py), [partial.py](../kouroute/partial.py). Check endpoints and retained tracks. | [run_partial.py](../tests/run_partial.py) |
@@ -64,6 +65,7 @@ make verify PYTHON=python OUT=out/verify-01
 | `project/` | Check hierarchical schematics, local libraries and custom rules. Detect missing inputs and schematic mismatches. |
 | `revision/` | Stop for placement violations. Reroute allowed nets and verify protected copper. |
 | `partial/` | Generate movement previews and verify a detour around a reference cutout while retaining the remaining tracks. |
+| `pareto-route/` | Check buck and ESC fronts, obstacles, empty and incomplete searches in `search.json`. |
 
 Invalid-input tests intentionally print `failed` or `rejected`. Check for both exit code 0 and the final `PASS verify`. If a test stops, inspect `error` and `stages` in the relevant `result.json`, plus `report.html` in the same directory. Correct the problem and use a fresh `OUT`.
 

@@ -32,6 +32,7 @@ test-pipeline:
 	$(PYTHON) tests/test_flight_audit.py
 	$(PYTHON) tests/test_pipeline.py
 	$(PYTHON) tests/test_pareto.py
+	$(PYTHON) tests/test_loop_search.py
 	$(PYTHON) tests/test_return_path.py
 	$(PYTHON) tests/test_reference.py
 	$(PYTHON) tests/test_project.py
@@ -56,6 +57,7 @@ verify: all test-pipeline
 	$(PYTHON) tests/run_project.py "$(OUT)/project"
 	$(PYTHON) tests/run_revision.py "$(OUT)/revision"
 	$(PYTHON) tests/run_partial.py "$(OUT)/partial"
+	$(PYTHON) tests/run_pareto_route.py "$(OUT)/pareto-route"
 	@echo "PASS verify: $(OUT)"
 
 .PHONY: test-pipeline verify

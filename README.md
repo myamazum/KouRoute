@@ -49,7 +49,7 @@ python -m kouroute revise "$D/gap.kicad_pcb" -c "$D/plan.json" --policy "$D/poli
 | [自分の基板用に設定を作る](docs/pipeline.ja.md) | `init-plan` | ネット名を列挙。初期値ではすべてのネットに配線を追加できるため、電源や保護対象を指定する |
 | [自動配線・比較・回路図との照合](docs/pipeline.ja.md) | `pipeline` | KRTで配線。内蔵ルータとの比較は `--compare`、回路図の検査は `--with-schematic` |
 | [配線済みの基板を調べる](docs/pipeline.ja.md) | `pipeline --audit-only` | 既存のゾーン、配線幅、間隔、基準面 |
-| [配線長と転流ループ面積を比較する](docs/pareto.ja.md) | `pareto` | 同じ元基板から作った候補のパレート最適解と閉路の形状 |
+| [配線長と転流ループ面積を比較する](docs/pareto.ja.md) | `pareto-route`, `pareto` | 未配線区間のパレート最適な経路を生成し、検査済み候補を比較 |
 | [部品の配置を測る](docs/revision.ja.md) | `placement` | 部品間、基板端、指定したパッド間の距離 |
 | [1部品ずつ移動・回転を検討する](docs/relocate.ja.md) | `relocate` | 指定した部品の候補別プレビュー。候補同士の同時適用は未検査 |
 | [小型部品やICを配置する](docs/builtin.ja.md#小さな部品の配置もまかせる) | `place` | 配線前の基板で、配置案を試行配線により比較 |

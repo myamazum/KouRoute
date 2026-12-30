@@ -280,11 +280,32 @@ def main(argv=None):
     mode.add_argument("--plan-only", action="store_true", help="assess and propose scopes without routing")
     mode.add_argument("--compare", action="store_true", help="also test PFR without selecting its output")
     mode.add_argument("--check-board", help="verify one edited copy, detecting the modified nets")
+    q = sub.add_parser("pareto-route", help="generate length/area Pareto routes for an open switching-loop leg")
+    q.add_argument("board", help="KiCad 10 board with one open two-pad net")
+    q.add_argument("-c", "--config", required=True, help="pipeline plan")
+    q.add_argument("--loops", required=True, help="one loop in the pareto JSON format")
+    q.add_argument("--net", required=True, help="unrouted leg on an automatic net")
+    q.add_argument("--out-dir", required=True, help="new directory for checked boards and reports")
+    q.add_argument("--pitch-mm", type=float, help="grid pitch, defaults to grid_mm in the plan")
+    q.add_argument("--lead-mm", type=float, default=0, help="minimum straight exit at both pads")
+    q.add_argument("--band-mm", type=float, help="limit travel beyond the transverse span of the pads")
+    q.add_argument("--width-mm", type=float, help="constant trace width, defaults to class width or plan minimum, whichever is larger")
+    q.add_argument("--max-checks", type=int, default=64, help="maximum number of candidate DRC runs")
+    q.add_argument("--max-states", type=int, default=600000, help="limit on grid edges and suffix entries")
+    q.add_argument("--max-expansions", type=int, default=200000, help="maximum number of prefixes expanded")
+    q.add_argument("--with-schematic", action="store_true", help="also run ERC and schematic parity checks")
     from . import doctor, pareto
     pareto.arguments(sub.add_parser("pareto", help="compare trace length and loop areas across checked pipeline runs"))
     doctor.register(sub)
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "pareto-route":
+            try:
+                from .pareto_route import execute
+            except ImportError as exc:
+                print(f"install requirements-pipeline.txt ({exc})", file=sys.stderr)
+                return 2
+            return execute(a)
         if a.cmd == "pareto":
             return pareto.execute(a)
         if a.cmd == "doctor":

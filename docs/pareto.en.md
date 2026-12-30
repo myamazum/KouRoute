@@ -4,6 +4,44 @@
 
 A shorter trace can enclose a larger switching loop. The `pareto` command compares trace length and loop area separately for checked alternatives from the same base board. It leaves the pipeline selection criteria and `selected/` unchanged.
 
+## Route an open leg automatically
+
+`pareto-route` minimizes both trace length outside pads and loop area while routing one missing leg of a switching loop. It needs no weights. Use the Python dependencies from the [pipeline setup](pipeline.en.md), KiCad CLI 10.x and fresh output directories. KRT is optional.
+
+```sh
+python examples/pipeline/pareto_demo.py out/auto-input
+for circuit in buck esc
+do
+  B="out/auto-input/$circuit"
+  python -m kouroute pareto-route "$B/base/power.kicad_pcb" -c "$B/plan.json" \
+    --loops "$B/loop.json" --net PGND --pitch-mm 1 --lead-mm 2 \
+    --out-dir "out/routes-$circuit" || exit 1
+done
+```
+
+The search reads only the open board and project in `base/`, the plan and the loop definition. Select points in `out/routes-buck/front/pareto.html` and `out/routes-esc/front/pareto.html` to view the corresponding paths.
+
+| Example | Nondominated pairs | Shortest route | Minimum-area route |
+|---|---:|---:|---:|
+| Synchronous buck | 6 | 42.800 mm, 120 mm² | 46.942 mm, 65 mm² |
+| ESC phase U | 8 | 52.800 mm, 192 mm² | 58.599 mm, 101 mm² |
+
+### Search space and optimality
+
+- Choose a two-pad net in the plan's `auto` list with `--net`. It must be the board's only open connection and have no existing traces, vias or copper zones. Supply one F.Cu loop in the format below. Route all other legs first. Existing tracks and parts stay fixed.
+- Each step advances one pitch along the axis with the larger pad displacement. Transverse steps are 0 or ±1 pitch. Turns are at most 45 degrees. Choose a `--pitch-mm` of at least 10 nm dividing both offsets. The default is `grid_mm` from the plan. Both ends run straight beyond the pad envelopes. Increase the minimum with `--lead-mm`. Use `--band-mm` to limit excursions beyond the transverse span of the two pads.
+- The constant width defaults to the larger of the net class width and plan minimum. Override it with `--width-mm`. Each edge must satisfy full-width outline, fixed copper, spacing and applicable reference coverage checks. Enable `cover_width` for a reference rule on this net.
+- With pitch p, N steps and d diagonal steps the new length is p[N + (√2 − 1)d]. Existing length and the length inside pads are constant, so we search in order of increasing d. For each position, incoming slope and remaining diagonal count, dynamic programming bounds the sum of signed cross products to the goal. Shift this interval by the sum along the fixed return and current prefix. Half the distance from zero to this interval bounds the area from below.
+- Within a length class, search by increasing bound. Skip branches that cannot improve on a shorter feasible path. Reject self-intersections. Refill zones, run DRC, enforce the plan and remeasure both objectives on saved copies. A rejection leaves other paths of the same length available. An optional `max_area_mm2` is inclusive.
+
+A completed search returns one representative per nondominated pair under these grid and inspection constraints. Optimality does not extend to backtracking, layer changes or simultaneous edits of several nets. The geometric area does not predict electromagnetic fields or noise.
+
+### Outputs and exit codes
+
+`search.json` records the grid, counts, checked paths, rejection reasons and completion status. Boards are in directories such as `candidates/r0001/review/`. Each `candidates/r0001/` can be passed to `pareto`. The command leaves selection to you. Reports in `front/` include HTML, JSON and CSV.
+
+Exit codes are 0 for solutions, 1 for a complete search with no solutions and 2 for input or execution errors. The limits are `--max-states` (600000 each for edges and suffix entries), `--max-expansions` (200000 prefixes) and `--max-checks` (64 candidate DRC runs). Exhausting a budget before completion returns 3 with `complete: false` and no `front/`. Increasing the pitch or narrowing the band reduces work and changes the search space.
+
 ## Try three buck converter layouts
 
 Set up the [pipeline environment](pipeline.en.md) and run the example from the repository root with KiCad CLI 10.x. KRT is optional for this example. Choose a fresh output directory for every run.
