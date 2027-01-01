@@ -35,6 +35,7 @@ test-pipeline:
 	$(PYTHON) tests/test_loop_search.py
 	$(PYTHON) tests/test_joint_search.py
 	$(PYTHON) tests/test_kouesc_pareto.py
+	$(PYTHON) tests/test_current.py
 	$(PYTHON) tests/test_return_path.py
 	$(PYTHON) tests/test_reference.py
 	$(PYTHON) tests/test_project.py
@@ -79,3 +80,8 @@ verify-joint:
 .PHONY: verify-kouesc
 verify-kouesc: pfr
 	$(PYTHON) -m examples.kouesc_hard.pareto "$(OUT)/kouesc"
+
+# Source is an existing, verified output of verify-kouesc.
+.PHONY: verify-kouesc-current
+verify-kouesc-current:
+	OPENBLAS_NUM_THREADS=1 $(PYTHON) -m examples.kouesc_hard.pareto.three "$(OUT)/kouesc" --out-dir "$(OUT)/current"

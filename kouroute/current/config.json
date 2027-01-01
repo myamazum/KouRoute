@@ -1,0 +1,7 @@
+{
+ "foil_um":[35,18,18,18,18,35], "gap_fraction":[0.2,0.2,0.2,0.2,0.2],
+ "plating_um":20, "rho20_ohm_m":1.7241e-8, "alpha_K":0.00393,"copper_C":60,
+ "battery_shunt_mohm":1.0, "test_A":10, "via_drop_mV":5, "barrel_loss_mW":20,
+ "share_factor":1.5, "loop_drop_mV":200, "rise_K":20, "sheet_W_K":0.010,
+ "h_W_m2K":[10,30,60], "ambient_C":25
+}

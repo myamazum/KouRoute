@@ -6,6 +6,8 @@ A shorter trace can enclose a larger switching loop. The `pareto` command compar
 
 [Joint search on all twelve phases of the six-layer KouESC](../examples/kouesc_hard/pareto/README.en.md)
 
+[KouESC current audit and joint length, loop area and copper loss search](current.en.md)
+
 ## Route an open leg automatically
 
 `pareto-route` minimizes both trace length outside pads and loop area while routing one missing leg of a switching loop. It needs no weights. Use the Python dependencies from the [pipeline setup](pipeline.en.md), KiCad CLI 10.x and fresh output directories. KRT is optional.

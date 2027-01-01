@@ -6,6 +6,8 @@
 
 [KouESCの6層基板で12相を同時に探索する実行例](../examples/kouesc_hard/pareto/README.md)
 
+[KouESCの電流検査と配線長・転流ループ面積・銅損の同時探索](current.ja.md)
+
 ## 未配線の区間を自動配線する
 
 `pareto-route` は転流ループの1区間を配線し、パッド外配線長と閉路面積を同時に最小化します。重みは指定しません。次の例では、[実行環境](pipeline.ja.md)のうち KiCad CLI 10.x と Python の依存パッケージを使います。KRT は不要です。出力先は新しい名前にしてください。
