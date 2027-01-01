@@ -22,7 +22,15 @@ def extract(board, output):
         return json.load(f)
 
 
-def audit(source, dest, config=DEFAULT, uniform=False, plane=0.05, fine=0.025):
+def audit(
+    source,
+    dest,
+    config=DEFAULT,
+    uniform=False,
+    plane=0.05,
+    fine=0.025,
+    all_states=False,
+):
     dest.mkdir(parents=True)
     board = dest / "checked.kicad_pcb"
     pro = source.with_suffix(".kicad_pro")
@@ -39,7 +47,12 @@ def audit(source, dest, config=DEFAULT, uniform=False, plane=0.05, fine=0.025):
         raise ValueError(result)
     b = extract(board, dest / "geometry.json.gz")
     opt = argparse.Namespace(
-        config=str(config), out=str(dest), uniform=uniform, plane=plane, fine=fine
+        config=str(config),
+        out=str(dest),
+        uniform=uniform,
+        plane=plane,
+        fine=fine,
+        all_states=all_states,
     )
     analyze(opt, {"checked": b})
     print("MODEL_ONLY", dest, result)
@@ -53,8 +66,11 @@ def main():
     p.add_argument("--uniform", action="store_true")
     p.add_argument("--plane", type=float, default=0.05)
     p.add_argument("--fine", type=float, default=0.025)
+    p.add_argument("--all-states", action="store_true")
     a = p.parse_args()
-    audit(a.board.resolve(), a.out_dir, a.config, a.uniform, a.plane, a.fine)
+    audit(
+        a.board.resolve(), a.out_dir, a.config, a.uniform, a.plane, a.fine, a.all_states
+    )
 
 
 if __name__ == "__main__":

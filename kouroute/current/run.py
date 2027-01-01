@@ -334,6 +334,12 @@ def analyze(opt, boards):
                             origin=[heat.left * heat.step, heat.top * heat.step],
                             step=heat.step,
                         )
+        if getattr(opt, "all_states", False):
+            if len(boards) != 1:
+                raise ValueError("one board per constrained audit")
+            from .constraints import sweep
+
+            sweep(b, nets, charges, c, bounds, states, therm, out, write)
     for key, rows in [
         ("checks", check),
         ("phase", phase),

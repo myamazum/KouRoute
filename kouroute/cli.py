@@ -301,13 +301,14 @@ def main(argv=None):
     current.add_argument("--out-dir", type=Path, required=True)
     current.add_argument("-c", "--config", type=Path)
     current.add_argument("--uniform", action="store_true")
+    current.add_argument("--all-states", action="store_true", help="evaluate local via constraints in all 1320 states")
     doctor.register(sub)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "current-audit":
             try:
                 from .current.__main__ import audit, DEFAULT
-                audit(a.board.resolve(), a.out_dir, a.config or DEFAULT, a.uniform)
+                audit(a.board.resolve(), a.out_dir, a.config or DEFAULT, a.uniform, all_states=a.all_states)
             except (ImportError, ValueError, OSError, KeyError, subprocess.CalledProcessError, RuntimeError) as exc:
                 print(exc, file=sys.stderr)
                 return 2

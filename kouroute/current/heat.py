@@ -31,7 +31,7 @@ class Heat:
             raise ValueError("off board")
         np.add.at(self.q, (j, i), w * 0.001)
 
-    def solve(self, sheet, h):
+    def operator(self, sheet, h):
         mask = self.inside
         id = np.full(mask.shape, -1)
         n = int(mask.sum())
@@ -41,11 +41,14 @@ class Heat:
         ok = (a >= 0) & (b >= 0)
         L = matrix(a[ok], b[ok], np.full(ok.sum(), 1 / sheet), n)
         leak = 2 * h * (self.step * 0.001) ** 2
+        return L + diags(np.full(n, leak)), leak
+
+    def solve(self, sheet, h):
+        mask = self.inside
+        op, leak = self.operator(sheet, h)
         if self.q[~mask].sum() > 1e-7:
             raise ValueError("thermal grid clipped")
-        theta = spsolve(
-            L + diags(np.full(n, leak)), self.q[mask], permc_spec="MMD_AT_PLUS_A"
-        )
+        theta = spsolve(op, self.q[mask], permc_spec="MMD_AT_PLUS_A")
         if abs(theta.sum() * leak - self.q.sum()) > 1e-7:
             raise ValueError("heat balance")
         field = np.full(mask.shape, np.nan)

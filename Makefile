@@ -36,6 +36,7 @@ test-pipeline:
 	$(PYTHON) tests/test_joint_search.py
 	$(PYTHON) tests/test_kouesc_pareto.py
 	$(PYTHON) tests/test_current.py
+	$(PYTHON) tests/test_constrained.py
 	$(PYTHON) tests/test_return_path.py
 	$(PYTHON) tests/test_reference.py
 	$(PYTHON) tests/test_project.py
@@ -85,3 +86,7 @@ verify-kouesc: pfr
 .PHONY: verify-kouesc-current
 verify-kouesc-current:
 	OPENBLAS_NUM_THREADS=1 $(PYTHON) -m examples.kouesc_hard.pareto.three "$(OUT)/kouesc" --out-dir "$(OUT)/current"
+
+.PHONY: verify-kouesc-constrained
+verify-kouesc-constrained:
+	OPENBLAS_NUM_THREADS=1 $(PYTHON) -m examples.kouesc_hard.pareto.constrained "$(OUT)/kouesc" --out-dir "$(OUT)/constrained"

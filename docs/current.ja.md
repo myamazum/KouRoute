@@ -48,3 +48,36 @@ venv/bin/python -m examples.kouesc_hard.pareto.three out/esc/kouesc --config kou
 - `front.csv` と `front.json` に非劣解と各相の選択、`candidate/layout.kicad_pcb` に代表案、`candidate/additions.json` に追加銅箔を保存します。最終候補は保存後に再びDRCと電流解析を行い、探索時の数値と照合します。最終結果は `result.json` で確認します。途中ファイルを採用しないでください。
 - 電流解析の `states.csv` は各状態の銅損と等価電圧降下、`via_envelope.csv` は全状態でのビア別最大値、`phase.csv` は相別抵抗、`crowding.csv` と `vias.csv` は代表状態の電流集中、`thermal.csv` は温度上昇です。等価電圧降下は総銅損を合計電流で割ります。温度の最大値を全状態で探索したものではありません。
 - 試作時の例では、主幹12本を維持し、全ビアは666本から738本、4台平均銅損は13.329 Wから10.665 W、最大ビア電流は40.00 Aから10.22 Aになりました。未接続・DRCエラーは各0件です。仮基準を超えるビアが28本残ります。製造時のビアインパッド加工と実装状態を含む検証が必要です。
+
+## 電流・電圧・温度に上限を設けた探索
+
+検証済みの12相の入力3基板を上記と同じ場所に用意して実行します。従来の探索と出力先を分けています。
+
+~~~sh
+export OPENBLAS_NUM_THREADS=1 KICAD_PYTHON=/usr/bin/python3
+make verify-kouesc-constrained OUT=out/esc PYTHON=venv/bin/python
+# 条件を変えて実行する例。設定は config.json のコピーを編集する
+venv/bin/python -m examples.kouesc_hard.pareto.constrained out/esc/kouesc --out-dir out/new --config conditions.json
+# 単独の基板を再検査する例
+venv/bin/python -m kouroute current-audit out/esc/constrained/rail-mixed/layout.kicad_pcb --out-dir out/recheck --all-states
+~~~
+
+探索用Pythonモジュールはモデル上の実行可能解があれば0、なければ1で終了します。Makeは非ゼロを失敗として表示します。計算の途中でエラーが発生した場合との区別には、最後に書かれる `result.json` の `status` を使います。単独検査の終了コード0は計算完了を示し、合否は `constraints.json` の `feasible` で確認します。
+
+### 制約と探索範囲
+
+- [shunts.py](../examples/kouesc_hard/pareto/shunts.py) で M1-U、M2-V、M3-V、M4-U、M4-V の分流経路を追加します。M2-Vのみ In2.Cu の VPH_V の2区間を同じ幅0.10 mmの4区間に置換します。M3-Vはパッド外のビアに表裏から接続します。実効並列数が増えたことを確認します。
+- 前回の代表案を再構成し、3種のビア配置（rail、linked、fan）と3種の12相配線（short、area、mixed）の直積9案を実基板データとして生成します。部品位置、外形、主幹12本の幅と経路、他の既存配線を照合し、銅箔再充填とDRCを行います。形状不一致、未接続、エラー、警告種別・件数の変化は処理を中止します。
+- [constraints.py](../kouroute/current/constraints.py) は電源、GND、相出力、相シャントの各ビアについて、全層間の最大絶対電流4 A、ビア内の最大電位差5 mV、穴壁損失20 mW、中心位置での基板温度上昇20 Kを上限とします。さらに全体の銅損換算電圧降下200 mVと基板最高温度上昇20 Kを課します。各上限と等しい場合は許容します。信号線の発熱とビア内部の温度勾配は対象外です。
+- 4 A は比較用に追加した値です。仮定した全長のビア抵抗1.155 mΩから得られる min(5/1.155, √(20/1.155)) ≈ 4.16 A を切り下げました。部分層間にも同じ上限を適用します。許容電流の実測値ではありません。設定の `via_limit_A` で変更できます。
+- `--all-states` では `h_W_m2K` の最大値（既定60 W/(m²·K)、両面それぞれ）で1台24状態と4台1,296状態を調べます。冷却に有利な条件での可否を調べる設定です。冷却条件を固定する場合は配列に値を一つだけ設定します。辺電流の二乗を各励振の二乗項と交差項に展開し、共通の係数をもつ発熱分布をまとめます。熱方程式の線形性により132個の温度分布から全状態を再構成します。総発熱の一致、熱収支、代表状態の直接計算との一致を検査します。
+- [constrained.py](../examples/kouesc_hard/pareto/constrained.py) は制約違反を除外した後、配線長、投影面積合計、4台平均銅損の非劣解を求めます。制約を満たす候補がなければ `NO_FEASIBLE_CANDIDATE`、`front=[]` です。候補にないビア配置や基板全般の不可能性は判定しません。
+- 電流指定のモデルではFET間のPH配線だけを変えても独立したSHネットの電流は変化しません。3配線でSH側の電流が一致し、固定配置で電流上限を超える場合は `fixed_shunt_exclusions` に反例の位置を記録します。この場合は各相で3種類を独立に選ぶ 3¹² 通りにも同じ反例が成立します。全組合せを個別に配線した件数ではありません。
+
+### 出力と解釈
+
+`comparison.csv` に変更前と9案、各案の `audit/via_constraints.csv` にビア別最大値と超過項目、`audit/states.csv` に状態別の最高温度上昇、`audit/thermal_envelope.npz` に格子点ごとの全状態最大値を出力します。各項目の最大値を与える状態が同じとは限りません。従来の `via_envelope.csv` の超過判定は電位差と損失のみです。
+
+一定抵抗・一定冷却の範囲では、全電流を同じ比率で変えると電圧は一次、損失と温度上昇は二次で変化します。`model_ceiling_A` はこの関係で得た1台当たりの上限、`scaled_2A_front` は各2 A換算での参考解です。どちらも実機定格ではありません。
+
+既定条件の各10 Aでは9案すべてが不合格です。M3-Vのビア1本には約6.30 Aが流れます。また両面放熱だけで全域を20 K以下とする必要条件は、総発熱が 2 × 60 × 0.002201 × 20 = 5.2824 W 以下となることです。4台同時の各案の最小銅損でもこれを超えます。加工・実装、電流検出への影響、実効銅厚と穴壁厚、実際の通電波形、部品発熱、冷却経路を実測で確認する必要があります。
