@@ -83,18 +83,21 @@ def zone(net, layer, x, y, X, Y):
     (polygon (pts (xy {x} {y}) (xy {X} {y}) (xy {X} {Y}) (xy {x} {Y}))))'''
 
 
+HEADER = """(kicad_pcb (version 20260206) (generator "loopstudy")
+    (general (thickness 1.6)) (paper "A4")
+    (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)
+    (5 "F.SilkS" user "F.Silkscreen") (1 "F.Mask" user) (3 "B.Mask" user)
+    (13 "F.Paste" user) (25 "Edge.Cuts" user) (35 "F.Fab" user))
+    (setup (pad_to_mask_clearance 0))"""
+
+
 def build(family, mode):
     w, h, d, bus, sw, c, hi, lo, load = FAMILIES[family]
     x, y = 100, 80
     X, Y = x + w, y + h
     m = y + h // 2
     board = [
-        """(kicad_pcb (version 20260206) (generator "loopstudy")
-    (general (thickness 1.6)) (paper "A4")
-    (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal)
-    (5 "F.SilkS" user "F.Silkscreen") (1 "F.Mask" user) (3 "B.Mask" user)
-    (13 "F.Paste" user) (25 "Edge.Cuts" user) (35 "F.Fab" user))
-    (setup (pad_to_mask_clearance 0))""",
+        HEADER,
         footprint(c, x, y, [(0, bus), (h, "PGND")]),
         footprint(hi, X, y, [(0, bus), (2, sw)]),
         footprint(lo, X, Y - 2, [(0, sw), (2, "PGND")]),

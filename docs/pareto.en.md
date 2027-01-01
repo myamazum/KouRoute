@@ -26,7 +26,7 @@ The search reads only the open board and project in `base/`, the plan and the lo
 | Synchronous buck | 6 | 42.800 mm, 120 mm² | 46.942 mm, 65 mm² |
 | ESC phase U | 8 | 52.800 mm, 192 mm² | 58.599 mm, 101 mm² |
 
-### Search space and optimality
+### Single-leg search space and optimality
 
 - Choose a two-pad net in the plan's `auto` list with `--net`. It must be the board's only open connection and have no existing traces, vias or copper zones. Supply one F.Cu loop in the format below. Route all other legs first. Existing tracks and parts stay fixed.
 - Each step advances one pitch along the axis with the larger pad displacement. Transverse steps are 0 or ±1 pitch. Turns are at most 45 degrees. Choose a `--pitch-mm` of at least 10 nm dividing both offsets. The default is `grid_mm` from the plan. Both ends run straight beyond the pad envelopes. Increase the minimum with `--lead-mm`. Use `--band-mm` to limit excursions beyond the transverse span of the two pads.
@@ -34,13 +34,66 @@ The search reads only the open board and project in `base/`, the plan and the lo
 - With pitch p, N steps and d diagonal steps the new length is p[N + (√2 − 1)d]. Existing length and the length inside pads are constant, so we search in order of increasing d. For each position, incoming slope and remaining diagonal count, dynamic programming bounds the sum of signed cross products to the goal. Shift this interval by the sum along the fixed return and current prefix. Half the distance from zero to this interval bounds the area from below.
 - Within a length class, search by increasing bound. Skip branches that cannot improve on a shorter feasible path. Reject self-intersections. Refill zones, run DRC, enforce the plan and remeasure both objectives on saved copies. A rejection leaves other paths of the same length available. An optional `max_area_mm2` is inclusive.
 
-A completed search returns one representative per nondominated pair under these grid and inspection constraints. Optimality does not extend to backtracking, layer changes or simultaneous edits of several nets. The geometric area does not predict electromagnetic fields or noise.
+A completed search returns one representative per nondominated pair under these grid and inspection constraints. Optimality does not extend to backtracking or layer changes. The geometric area does not predict electromagnetic fields or noise.
 
 ### Outputs and exit codes
 
 `search.json` records the grid, counts, checked paths, rejection reasons and completion status. Boards are in directories such as `candidates/r0001/review/`. Each `candidates/r0001/` can be passed to `pareto`. The command leaves selection to you. Reports in `front/` include HTML, JSON and CSV.
 
 Exit codes are 0 for solutions, 1 for a complete search with no solutions and 2 for input or execution errors. The limits are `--max-states` (600000 each for edges and suffix entries), `--max-expansions` (200000 prefixes) and `--max-checks` (64 candidate DRC runs). Exhausting a budget before completion returns 3 with `complete: false` and no `front/`. Increasing the pitch or narrowing the band reduces work and changes the search space.
+
+## Route several nets and loops together
+
+Repeat `--net` once per open net. Each must appear in a loop and account for one open connection, with no other opens. Apply the preceding two-pad, constant-width F.Cu constraints to each net with a common pitch. A loop may have several open legs. Several loops can traverse one leg in either direction. Count that trace once in total length.
+
+The reduced three-phase ESC shares capacitor C1 and fixed VBUS and PGND trees. Route each half bridge between its two switches. Traces are 0.6 mm wide with a 0.5 mm phase clearance rule. Component chords connect pad centres. REF is an independent coverage plane. The fixture models neither production footprints nor current ratings.
+
+```sh
+B=out/esc-three
+python examples/pipeline/pareto_phases.py "$B"
+python -m kouroute pareto-route "$B/base/power.kicad_pcb" -c "$B/plan.json" \
+  --loops "$B/loop.json" --net PH_U --net PH_V --net PH_W \
+  --pitch-mm 1 --band-mm 1 --out-dir out/esc-joint
+make verify-joint PYTHON=python OUT=out/esc-test
+python tests/run_joint_pareto.py out/esc-control --control
+```
+
+The last two commands create separate fixtures for verification with KiCad CLI 10.x and the Python dependencies. No KRT archive is required.
+
+| Method | Candidate DRC runs | Accepted boards | Unique nondominated vectors |
+|---|---:|---:|---:|
+| Full product | 117 | 89 | 8 |
+| Product of local fronts | 8 | 6 | 6 |
+| Joint search | 21 | 8 | 8 |
+
+The table uses 0.5 mm clearance. The separate `--control` fixture changes only the phase clearance to 0.3 mm. All 117 boards pass and the three methods return the same eight vectors within that control.
+
+The independent baseline reuses eight checks from the full product. Counts exclude the initial board. The reference independently enumerates transverse steps (13 × 3 × 3), checks length and trapezoidal areas against each saved board, and performs all pairwise comparisons of eligible vectors. See `out/esc-test/joint/oracle/oracle.json`.
+
+At equal length U alone prefers 12.5 to 14.5 mm². With V at 14.5 mm², the former leaves 0.4 mm clearance. Shifting the U bend in the latter leaves about 0.814 mm. Filtering locally loses two vectors (outside length in mm, then U, V and W areas in mm²).
+
+- (19.856854, 14.5, 14.5, 49.5)
+- (20.685281, 14.5, 14.5, 47.5)
+
+### Comparison and pruning
+
+Minimize all components. Use the existing `pareto` length convention (mm rounded to six decimals) and individual `loopcheck` areas. Dominance requires no larger component and at least one strictly smaller component. An area sum can mask a regression on one phase.
+
+On a finite domain local filtering preserves the global front exactly if and only if every feasible tuple is weakly dominated (allowing equality) by a feasible tuple of locally nondominated paths. Necessity follows by descent to a global front point. For sufficiency, apply the condition to a global front point. Only equality is possible.
+
+Local filtering suffices if each locally dominated path in any feasible tuple can be replaced by a local dominator while retaining feasibility and worsening no global component. Repeated replacement terminates on finite local fronts and preserves the objective vector of a global optimum. A product feasible set and componentwise nondecreasing aggregation of local objectives suffice. Clearance constraints or a shared loop can violate substitutability. Coupling alone does not imply a lost optimum.
+
+With integer nm coordinates, let Sₖ be the signed cross sum for path k, Cⱼ the contribution of fixed tracks and component chords, and σⱼₖ be +1, −1 or 0 for forward, reverse or absent traversal.
+
+$$
+ A_j = \frac{\left|C_j + \sum_k \sigma_{jk} S_k\right|}{2\cdot10^{12}}\quad [\mathrm{mm}^2].
+$$
+
+Add the prefix sum to each suffix interval. Negate and swap endpoints for a reversed traversal. The distance from zero to the summed interval bounds each area. With common pitch, total diagonal count orders lengths. The lower bounds need not be jointly attainable.
+
+Expand lexicographically by the bound vector. At a leaf the bound is exact, so a later solution cannot dominate an accepted leaf. Prune branches exceeding any inclusive area limit or bounded componentwise from below by a checked feasible vector. Equality keeps one representative. Rejections never prune alternatives. Reread the boards and verify against `pareto`. Use the first HTML table and JSON `joint.front` for all objectives. Each scatter plot compares only length and one area.
+
+Worst-case work includes the entire Cartesian product. `--max-states` separately bounds edges per grid, total suffix entries, and queue size. Expansion and DRC limits apply across all nets. Interrupted runs cannot certify a complete front.
 
 ## Try three buck converter layouts
 

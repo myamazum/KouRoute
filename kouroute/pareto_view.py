@@ -206,6 +206,25 @@ def panel(data, loop, title):
     return "".join(s) + "</section>"
 
 
+def joint_table(data):
+    rows = {r["id"]: r for r in data["rows"]}
+    parts = [
+        "<section><h2>全ループを同時に比較した非支配点</h2>",
+        "<p>下の散布図ではループごとに判定するため、この表の候補が個別の図では支配されることがあります。</p>",
+        '<div class="scroller"><table><thead><tr><th>候補</th><th>パッド外配線長 (mm)</th>',
+    ]
+    parts.extend(f"<th>{esc(k)} (mm²)</th>" for k in data["loops"])
+    parts.append("</tr></thead><tbody>")
+    for name in data["joint"]["front"]:
+        row = rows[name]
+        parts.append(
+            f"<tr><td>{esc(name)}</td><td>{round(row['outside_mm'], 6):.6f}</td>"
+        )
+        parts.extend(f"<td>{fmt(row['areas_mm2'][k])}</td>" for k in data["loops"])
+        parts.append("</tr>")
+    return "".join(parts) + "</tbody></table></div></section>"
+
+
 def render(groups, example=False):
     parts = [
         '<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KouRoute | 配線長と転流ループ面積</title><style>',
@@ -217,6 +236,8 @@ def render(groups, example=False):
             "<p>直線の帰路を基準に、内側への迂回量を 1 mm ずつ増やしました。外側への迂回案も含め、回路ごとに比較しています。<br><small>straight は直線、in_数字 は内側への迂回量（mm）、inward は最大の内側迂回、outward は外側迂回です。</small></p>"
         )
     for g in groups:
+        if len(g["loops"]) > 1 and g["joint"]["front"]:
+            parts.append(joint_table(g))
         for k in g["loops"]:
             title = (
                 {"buck": "同期降圧 DC-DC コンバータ", "esc": "ESC の U 相"}.get(k, k)

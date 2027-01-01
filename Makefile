@@ -33,6 +33,7 @@ test-pipeline:
 	$(PYTHON) tests/test_pipeline.py
 	$(PYTHON) tests/test_pareto.py
 	$(PYTHON) tests/test_loop_search.py
+	$(PYTHON) tests/test_joint_search.py
 	$(PYTHON) tests/test_return_path.py
 	$(PYTHON) tests/test_reference.py
 	$(PYTHON) tests/test_project.py
@@ -67,3 +68,8 @@ verify: all test-pipeline
 check-release:
 	$(PYTHON) tests/test_release.py
 	$(PYTHON) tests/check_release.py $(if $(BASE),--since "$(BASE)")
+
+# Runs KiCad on the entire Cartesian product. No KRT archive needed.
+.PHONY: verify-joint
+verify-joint:
+	$(PYTHON) tests/run_joint_pareto.py "$(OUT)/joint"
