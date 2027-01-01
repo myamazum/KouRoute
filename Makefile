@@ -14,6 +14,7 @@ test: pfr kpl
 	$(PYTHON) tests/test_board.py
 	$(PYTHON) tests/test_pfr.py
 	$(PYTHON) tests/test_place.py
+	$(PYTHON) tests/test_spokes.py
 
 clean:
 	rm -f pfr kpl

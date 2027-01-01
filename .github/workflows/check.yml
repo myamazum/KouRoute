@@ -1,0 +1,81 @@
+# Self-tests, and the demo boards routed with KiCad 8 to 11 on Linux, macOS and Windows
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  PYTHONUTF8: "0"             # on Windows, see what people see there
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: make CC=gcc all
+      - run: |
+          for t in board pfr place spokes; do
+            uv run --no-project --python 3.12 --with numpy python tests/test_$t.py || bad=1
+          done
+          exit ${bad:-0}
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        kicad: ["8.0", "9.0", "10.0", "11.0.0-rc1"]
+    name: demo (Linux, KiCad ${{ matrix.kicad }})
+    runs-on: ubuntu-24.04
+    container:
+      image: kicad/kicad:${{ matrix.kicad }}
+      options: --user root
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: command -v cc || echo "no C compiler here, so uv has to fetch one"
+      - run: sh tests/demo.sh
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025]
+    name: demo (${{ matrix.os }}, KiCad 10)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      KICAD: 10.0.9
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install KiCad (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kicad.dmg" "https://github.com/KiCad/kicad-source-mirror/releases/download/$KICAD/kicad-unified-universal-$KICAD.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/kicad.dmg" > /dev/null
+          cp -R "$RUNNER_TEMP/dmg/KiCad" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+      - name: Install KiCad (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\kicad.exe" "https://github.com/KiCad/kicad-source-mirror/releases/download/$env:KICAD/kicad-$env:KICAD-x86_64.exe"
+          Start-Process -Wait "$env:RUNNER_TEMP\kicad.exe" -ArgumentList "/S", "/allusers"
+          Get-ChildItem "C:\Program Files\KiCad"
+      - run: sh tests/demo.sh

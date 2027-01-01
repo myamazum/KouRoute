@@ -39,9 +39,9 @@ def near(a, b, tol=1e-6):
 def boards(d):
     for name, style in (("7", OLD), ("10", V10), ("11", V11)):
         path = os.path.join(d, name + ".kicad_pcb")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(BOARD % style)
-        with open(os.path.join(d, name + ".kicad_pro"), "w") as f:
+        with open(os.path.join(d, name + ".kicad_pro"), "w", encoding="utf-8") as f:
             json.dump({"board": {"design_settings": {"rules": {"min_copper_edge_clearance": 0.3}}},
                        "net_settings": {"classes": [{"name": "Default", "clearance": 0.15, "track_width": 0.2, "via_diameter": 0.5, "via_drill": 0.25},
                                                     {"name": "Power", "clearance": None, "track_width": 0.4, "priority": 0}],
@@ -69,7 +69,7 @@ def test_board(name, path):
     c = Board(out)
     assert [t.via for t in c.tracks] == [True, False, False] and c.tracks[1].net == "GND" and near(c.tracks[1].pts[1], (3, 4))
     assert len(c.zones) == 2 and c.zones[1].layers == ["F.Cu"] and c.zones[1].net == "GND" and len(c.pads) == 3
-    with open(out) as f:
+    with open(out, encoding="utf-8") as f:
         text = f.read()
     assert ("(net 2)" in text, "tstamp" in text) == ((True, True) if name == "7" else (False, False)), "new items in the file's own style"
     clean.prune(c, "GND")                           # joined to nothing, so it goes
