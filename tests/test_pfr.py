@@ -14,7 +14,7 @@ NX, NY, G = 120, 80, 0.05
 RQT = 0.1           # 0.1 mm track and 0.1 mm clearance: radius + half clearance
 
 
-def main():
+def main(*options):
     wall = np.ones(NY, bool)
     for c in (12, 40, 68):                          # three gaps, each wide enough for one track
         wall[c - 1:c + 2] = False
@@ -30,7 +30,7 @@ def main():
             f.write("KOUROUTE 1\n%d %d 1 %g 0 %g 0.3 0.5 3\n1\n" % (NX, NY, G, RQT))
             for n, r in rows.items():
                 f.write("NET %d 0 %g 0.3 2\nT 1 0 %d 5\nT 1 0 %d 114\n" % (n, RQT, r, r))
-        p = subprocess.run([os.path.join(ROOT, "pfr"), d, d + "/out.txt"], stderr=subprocess.PIPE, universal_newlines=True)
+        p = subprocess.run([os.path.join(ROOT, "pfr"), d, d + "/out.txt", *options], stderr=subprocess.PIPE, universal_newlines=True)
         assert p.returncode == 0, p.stderr
         first, last = p.stderr.strip().splitlines()[0], p.stderr.strip().splitlines()[-1]
         assert "conflict_cells 0 " not in first, "the nets should overlap at first"
@@ -57,4 +57,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
+    sys.exit(main("--spread-history"))

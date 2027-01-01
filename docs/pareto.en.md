@@ -4,6 +4,8 @@
 
 A shorter trace can enclose a larger switching loop. The `pareto` command compares trace length and loop area separately for checked alternatives from the same base board. It leaves the pipeline selection criteria and `selected/` unchanged.
 
+[Joint search on all twelve phases of the six-layer KouESC](../examples/kouesc_hard/pareto/README.en.md)
+
 ## Route an open leg automatically
 
 `pareto-route` minimizes both trace length outside pads and loop area while routing one missing leg of a switching loop. It needs no weights. Use the Python dependencies from the [pipeline setup](pipeline.en.md), KiCad CLI 10.x and fresh output directories. KRT is optional.

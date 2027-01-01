@@ -36,11 +36,15 @@ def optimize_joint(
     *,
     max_states=600000,
     max_expansions=200000,
+    first_feasible=False,
 ):
     """signs[l][k] is +1, -1 or 0 for grid k in oriented contour l.
 
     No local dominance filtering. A leaf can prune other prefixes only after
     accept verifies the entire layout, including any custom KiCad rules.
+    With first_feasible, return after the shortest accepted solution under
+    the caps. The queue is ordered by a lower bound on total diagonal count.
+    This mode does not enumerate the rest of the Pareto front.
     """
     if not grids or len({g.pitch for g in grids}) != 1:
         raise ValueError("joint grids must have a common pitch")
@@ -135,6 +139,8 @@ def optimize_joint(
             if accept([points(p.link) for p in state], key[0], key[1:]):
                 checked.append(key)
                 stats["solutions"] += 1
+                if first_feasible:
+                    return
             continue
         p = state[k]
         if p.diagonals < 0:

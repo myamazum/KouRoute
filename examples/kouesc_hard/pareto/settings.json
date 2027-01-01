@@ -1,0 +1,73 @@
+{
+  "planes": {
+    "GND": "In1.Cu",
+    "VBAT": "In4.Cu"
+  },
+  "via_in_pad": true,
+  "npth_clearance_mm": 1.0,
+  "net_rules": [
+    {
+      "nets": [
+        "PH_*",
+        "SH_*"
+      ],
+      "width": 0.1,
+      "via": 0.45,
+      "drill": 0.2
+    },
+    {
+      "nets": "GND",
+      "width": 0.25,
+      "via": 0.45,
+      "drill": 0.2
+    },
+    {
+      "nets": [
+        "HO_*",
+        "LO_*",
+        "GH_*",
+        "GL_*"
+      ],
+      "width": 0.1,
+      "via": 0.45,
+      "drill": 0.2
+    },
+    {
+      "nets": [
+        "VB_*",
+        "+8V",
+        "+3V3"
+      ],
+      "width": 0.1,
+      "via": 0.45,
+      "drill": 0.2
+    },
+    {
+      "nets": [
+        "VBAT_IN",
+        "VBAT"
+      ],
+      "width": 0.3,
+      "via": 0.45,
+      "drill": 0.2
+    },
+    {
+      "nets": "*",
+      "width": 0.1,
+      "clearance": 0.1,
+      "via": 0.45,
+      "drill": 0.2
+    }
+  ],
+  "router": {
+    "history": 0.82,
+    "pf_start": 2.5,
+    "pf_mul": 1.2,
+    "pf_max": 27,
+    "via_cost": 18,
+    "max_expand": 3500000,
+    "iterations": 80
+  },
+  "grid_mm": 0.07,
+  "margin_mm": 0.009
+}

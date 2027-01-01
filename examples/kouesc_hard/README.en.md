@@ -9,6 +9,8 @@ This is KouESC, a motor controller for four motors that the author is still desi
 
 ![The routed result](result.svg)
 
+[Joint Pareto search with twelve 2.0 mm motor trunks](pareto/README.en.md)
+
 ## Files
 
 | File | Contents |

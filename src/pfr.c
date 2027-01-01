@@ -10,7 +10,7 @@
  * Build:  cc -O2 -o pfr src/pfr.c -lm          (C99, no other dependency)
  * Usage:  pfr PROBLEM_DIR ROUTES_OUT [--iters N] [--time SEC] [--pf X] [--pf-mul X]
  *             [--pf-max X] [--history X] [--via-cost X] [--max-expand N]
- *             [--greedy] [--reroute-all] [--conflicts FILE]
+ *             [--greedy] [--reroute-all] [--spread-history] [--conflicts FILE]
  *
  * Files in PROBLEM_DIR (little-endian, row-major, one NY*NX plane per routing layer):
  *   nets.txt    text; see read_problem()
@@ -44,6 +44,8 @@ static int *markT, *markV, tokT, tokV;
 static double pf = 0.5, pf_mul = 1.5, pf_max = 2000, hf = 0.3, VIAC = 10.0;
 static long max_expand = 6000000;
 static int greedy = 0;
+/* Experimental KouESC profile: weighted A*, additive congestion and local history. */
+static int spread_history = 0;
 static long long expanded = 0;
 
 typedef struct { int n; int *c; } Term;             /* a terminal: cells of copper that are already joined */
@@ -171,12 +173,13 @@ static HeapItem hpop(void) {
   if (hn > 0) heap[k] = x;
   return top;
 }
-/* 8-direction distance to the target box; never more than the true cost while layer costs are >= 1 */
+/* 8-direction distance to the target box; a lower bound only with default weighting and layer costs >= 1 */
 static inline float heur(int cell) {
   int j = cell / NX, i = cell % NX;
   int dy = j < bj1 ? bj1 - j : (j > bj2 ? j - bj2 : 0);
   int dx = i < bi1 ? bi1 - i : (i > bi2 ? i - bi2 : 0);
   int mn = dy < dx ? dy : dx, mx = dy < dx ? dx : dy;
+  if (spread_history) return (float)(1.6 * (mx - mn + 1.4142 * mn));
   return (float)(mx - mn + 1.4142 * mn);
 }
 static void ov_add(int cell) {
@@ -213,12 +216,14 @@ static int astar(const Net *n, const int *src, int nsrc, int *found) {
       int q = jj * NX + ii, ns = l * NN + q; if (closed[ns] == tokS) continue;
       if (d >= 4 && (tblocked(n->id, l, j * NX + ii) || tblocked(n->id, l, jj * NX + i))) continue;
       int o = track_occ(n, l, q, &blk); if (blk || (greedy && o > 0)) continue;
-      float c = DC[d] * (LBASE[l] + hist[ns]) * (1.0f + pf * o);
+      float c = spread_history ? DC[d] * (LBASE[l] + hist[ns] + pf * o)
+                               : DC[d] * (LBASE[l] + hist[ns]) * (1.0f + pf * o);
       relax(ns, g + c, heur(q), s);
     }
     int o = via_occ(n, cell, &blk);
     if (blk || (greedy && o > 0) || (ovmark[cell] == tokOV && ovexact[cell] != tokOV)) continue;
-    float c = (VIAC + hist_avg(cell)) * (1.0f + pf * o);
+    float c = spread_history ? VIAC + hist_avg(cell) * 3 + pf * 6.f * o
+                             : (VIAC + hist_avg(cell)) * (1.0f + pf * o);
     if (n->plane) {
       int ns = L * NN + cell;
       if ((planes[cell] >> (n->plane - 1) & 1) && closed[ns] != tokS) relax(ns, g + c, 0, s);
@@ -296,14 +301,26 @@ static int count_conflicts(const Net *n) {
   for (int k = 0; k < n->nv; k++) if (via_occ(n, n->vias[k], &blk) > L) c++;
   return c;
 }
+/* A one-cell move need not clear a collision. Penalize nearby centres
+ * on this layer as well, tapering the increment with squared distance. */
+static void record_history(int state, double amount) {
+  if (!spread_history) { hist[state] += amount; return; }
+  int cell = state % NN, i = cell % NX, j = cell / NX;
+  for (int x = -3; x <= 3; x++) for (int y = -3; y <= 3; y++) {
+    int d2 = x * x + y * y;
+    if (d2 > 10 || i + x < 0 || i + x >= NX || j + y < 0 || j + y >= NY) continue;
+    hist[state + y * NX + x] += amount * (1.0 - d2 / 13.0);
+  }
+}
 static void add_history(const Net *n) {
   int blk;
   for (int k = 0; k < n->np; k++) {
     int o = track_occ(n, n->path[k] / NN, n->path[k] % NN, &blk);
-    if (o > 1) hist[n->path[k]] += hf * (o - 1);
+    if (o > 1) record_history(n->path[k], hf * (o - 1));
   }
   for (int k = 0; k < n->nv; k++)
-    if (via_occ(n, n->vias[k], &blk) > L) for (int l = 0; l < L; l++) hist[(size_t)l * NN + n->vias[k]] += hf;
+    if (via_occ(n, n->vias[k], &blk) > L)
+      for (int l = 0; l < L; l++) record_history(l * NN + n->vias[k], spread_history ? hf * 3 : hf);
 }
 static int by_size(const void *a, const void *b) {  /* small nets first; planes have size -1 */
   const Net *x = *(Net *const *)a, *y = *(Net *const *)b; return (x->hpwl > y->hpwl) - (x->hpwl < y->hpwl);
@@ -404,6 +421,7 @@ int main(int argc, char **argv) {
   if (argc < 3) { fprintf(stderr, "usage: pfr PROBLEM_DIR ROUTES_OUT [options]   (see the top of src/pfr.c)\n"); return 2; }
   for (int a = 3; a < argc; a++) {
     const char *o = argv[a];
+    if (!strcmp(o, "--spread-history")) { spread_history = 1; continue; }
     if (!strcmp(o, "--greedy")) { greedy = 1; continue; }
     if (!strcmp(o, "--reroute-all")) { reroute_all = 1; continue; }
     if (a + 1 >= argc) { fprintf(stderr, "pfr: unknown option or missing value: %s\n", o); return 2; }

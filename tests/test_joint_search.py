@@ -95,6 +95,21 @@ class Joint(unittest.TestCase):
         optimize_joint([grid], [clear], [0, 0], [[1], [-1]], [None, None], check, {})
         self.assertEqual(calls, [0, 2, 2])
 
+    def test_stop_only_after_first_accepted_solution(self):
+        grid = Grid((0, 0), nm((7, 0)), NM, 1, 1)
+        calls, stats = [], {}
+
+        def accept(paths, d, areas):
+            calls.append(d)
+            return len(calls) >= 2
+
+        optimize_joint(
+            [grid], [clear], [20 * NM**2], [[1]], [10], accept,
+            stats, first_feasible=True,
+        )
+        self.assertEqual(calls, [0, 2])
+        self.assertEqual(stats["solutions"], 1)
+
     def test_limits_and_no_path(self):
         g = Grid((0, 0), nm((7, 0)), NM, 1, 1)
         for bounds in (dict(max_states=1), dict(max_expansions=1)):

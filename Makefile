@@ -34,6 +34,7 @@ test-pipeline:
 	$(PYTHON) tests/test_pareto.py
 	$(PYTHON) tests/test_loop_search.py
 	$(PYTHON) tests/test_joint_search.py
+	$(PYTHON) tests/test_kouesc_pareto.py
 	$(PYTHON) tests/test_return_path.py
 	$(PYTHON) tests/test_reference.py
 	$(PYTHON) tests/test_project.py
@@ -73,3 +74,8 @@ check-release:
 .PHONY: verify-joint
 verify-joint:
 	$(PYTHON) tests/run_joint_pareto.py "$(OUT)/joint"
+
+# Fixed-layout, six-layer KouESC comparison. KiCad CLI 10.x required.
+.PHONY: verify-kouesc
+verify-kouesc: pfr
+	$(PYTHON) -m examples.kouesc_hard.pareto "$(OUT)/kouesc"
