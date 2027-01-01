@@ -24,6 +24,7 @@ typedef struct { double x1, y1, x2, y2; } Box;
 typedef struct { int n, *pin, net, side; double w; } Wide;                             /* a strip of copper of width w joins these pins */
 typedef struct { int side, net; Box b; } Block;                                        /* copper that stays; side 2: both */
 
+static int *loose;                                  /* groups that no net pulls towards others (a plane pulls nowhere): they must not leave the board */
 static int NP, NQ, NN, NG, NR, NA, NW, NB, NX, NY, CGX, CGY;
 static double X0, Y0, GR, CX, CY, HARD, SOFT;
 static Part *P; static Pin *Q; static Net *N; static Group *G; static Near *R; static Apart *A; static Wide *W; static Block *B;
@@ -442,6 +443,10 @@ static int tied(int i, int j) {                              /* do they share a 
     for (int b = P[j].pin0; b < P[j].pin0 + P[j].np; b++) if (Q[b].net == Q[a].net) return 1;
   return 0;
 }
+static int astray(void) {                                    /* has one of the groups that just moved left the board, with nothing to pull it back? */
+  for (int i = 0; i < nold; i++) if (loose[old[i].g]) { const Part *p = &P[G[old[i].g].m[0]]; if (p->x < X0 || p->y < Y0 || p->x > X0 + NX * GR || p->y > Y0 + NY * GR) return 1; }
+  return 0;
+}
 typedef struct { int g, k; double dx, dy; } Mate;            /* a group that comes along: which member, and where it stands */
 static Mate *mate; static int nmate;
 static void enlist(int leader, int big) {                    /* small parts next to a large one, and large ones tied to it, with theirs */
@@ -486,7 +491,11 @@ int main(int argc, char **argv) {
   }
   read_problem(argv[1], argv[2]);
   mp = xc(NP, sizeof(int)); mn = xc(NN, sizeof(int)); ln = xc(NN, sizeof(int)); lp = xc(NP, sizeof(int)); mg = xc(NG, sizeof(int)); old = xc(NG, sizeof *old); neu = xc(NG, sizeof *neu); mate = xc(NG, sizeof *mate);
-  int *bigs = xc(NG, sizeof(int)), nbig = 0;
+  int *bigs = xc(NG, sizeof(int)), nbig = 0; loose = xc(NG, sizeof(int));
+  for (int i = 0; i < NG; i++) {
+    loose[i] = 1;
+    for (int k = 0; k < G[i].n; k++) { const Part *p = &P[G[i].m[k]]; for (int q = p->pin0; q < p->pin0 + p->np; q++) if (Q[q].net >= 0 && N[Q[q].net].n > 1 && N[Q[q].net].kind != 2) loose[i] = 0; }
+  }
   for (int i = 0; i < NG; i++) if (P[G[i].m[0]].big) bigs[nbig++] = i;
   for (int i = 0; i < NP; i++) setpose(i, P[i].x0, P[i].y0, P[i].rot0);
   report(stdout, "input");
@@ -564,6 +573,7 @@ int main(int argc, char **argv) {
     if (b >= 0) { Part *q = &P[G[b].m[0]]; double hx = q->x, hy = q->y; int hr = q->rot; setgroup(g, hx, hy, hr); setgroup(&G[b], ox, oy, or); }
     else { if (fl > 0) g->d[fl] ^= 1; setgroup(g, x, y, r); follow(g->m[0], (r - or) & 3); }
     if (p->big) trybig++;
+    if (astray()) { restore(old); continue; }
     double d = local_parts(&h1) - p0 + lam * (h1 - h0);
     if (d - 0.6 * n0 > limit || (it >= main_ && h1 > h0 + 1e-9)) { restore(old); continue; }     /* overlaps: no wire can make up for that */
     for (int q = 0; q < nold; q++) { Saved *w = &neu[q]; *w = old[q]; Part *z = &P[G[w->g].m[0]]; w->x = z->x; w->y = z->y; w->r = z->rot; memcpy(w->d, G[w->g].d, sizeof w->d); }

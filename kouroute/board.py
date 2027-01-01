@@ -16,6 +16,7 @@ from .sexpr import Node, parse, quote
 
 OLDEST, FP_TRANSFORM = 20210925, 20260616           # file versions
 SHAPES = ("line", "arc", "circle", "rect", "poly", "curve")
+POUR_GAP = 0.2                                      # between the pads and the zones that KouRoute adds
 
 
 class BoardError(Exception):
@@ -23,11 +24,11 @@ class BoardError(Exception):
 
 
 class Pad:
-    """polys: {layer: [polygon, ...]}; axis: direction in which a long pad points"""
+    """polys: {layer: [polygon, ...]}; axis: direction in which a long pad points; clearance: one of its own, or 0"""
 
-    def __init__(self, x, y, net, npth, drill, polys, axis, uid):
+    def __init__(self, x, y, net, npth, drill, polys, axis, uid, clearance=0.0):
         self.x, self.y, self.net, self.npth, self.drill = x, y, net, npth, drill
-        self.polys, self.axis, self.uid = polys, axis, uid
+        self.polys, self.axis, self.uid, self.clearance = polys, axis, uid, clearance
 
 
 class Track:
@@ -48,6 +49,10 @@ class Zone:
     def __init__(self, net, layers, outline, fills, keep_tracks, keep_vias, rule, priority, name="", node=None):
         self.net, self.layers, self.outline, self.fills, self.priority = net, layers, outline, fills, priority
         self.keep_tracks, self.keep_vias, self.rule, self.name, self.node = keep_tracks, keep_vias, rule, name, node
+        fill, how = (node.get("fill"), node.get("connect_pads")) if node is not None else (None, None)
+        self.relief, self.bridge = (float(fill.val(k, v)) if fill is not None else v for k, v in (("thermal_gap", 0.5), ("thermal_bridge_width", 0.5)))
+        self.clearance = float(how.val("clearance", 0.5)) if how is not None else 0.5
+        self.thermal = how is None or not any(isinstance(v, str) for v in how[1:])      # every pad is joined by spokes
 
 
 class Board:
@@ -216,7 +221,7 @@ class Board:
             polys[lay] = [[self._to_board(px, py, x, y, ang) for px, py in p] for p in self._shape(stack.get(lay, base))]
         w, h = base["size"][:2]
         axis = G.rotate(*((1, 0) if w >= h else (0, 1)), ang)
-        self.pads.append(Pad(x, y, self._net(n), n[2] == "np_thru_hole", d, polys, axis, self._uid(n)))
+        self.pads.append(Pad(x, y, self._net(n), n[2] == "np_thru_hole", d, polys, axis, self._uid(n), float(n.val("clearance", 0) or 0)))
 
     @staticmethod
     def _to_board(px, py, x, y, ang):
@@ -329,8 +334,8 @@ class Board:
         conn = {"thermal": "", "solid": " yes", "none": " no"}[pads]
         for o in outlines or self.outlines:
             self.added.append('(zone %s (layer "%s") %s%s (hatch edge 0.5) (priority %d) (connect_pads%s (clearance %g)) (min_thickness %g)\n'
-                              '    (fill yes (thermal_gap 0.2) (thermal_bridge_width %g))\n    (polygon (pts %s))\n  )'
-                              % (head, layer, self._id(str(uuid.uuid4())), " (name %s)" % quote(name) if name else "", priority, conn, clearance, min_width, max(0.2, min_width),
+                              '    (fill yes (thermal_gap %g) (thermal_bridge_width %g))\n    (polygon (pts %s))\n  )'
+                              % (head, layer, self._id(str(uuid.uuid4())), " (name %s)" % quote(name) if name else "", priority, conn, clearance, min_width, POUR_GAP, max(0.2, min_width),
                                  " ".join("(xy %.6f %.6f)" % p for p in o)))
             self.zones.append(Zone(net, [layer], [o], {}, False, False, False, priority, name))
 
@@ -370,6 +375,7 @@ class Rules:
         r = ((pro.get("board") or {}).get("design_settings") or {}).get("rules") or {}
         self.edge, self.hole = float(r.get("min_copper_edge_clearance", 0.5)), float(r.get("min_hole_clearance", 0.25))
         self.h2h, self.min_clearance = float(r.get("min_hole_to_hole", 0.25)), float(r.get("min_clearance", 0.0))
+        self.spokes = int(r.get("min_resolved_spokes", 2))
         ns = pro.get("net_settings") or {}
         self.classes = {c["name"]: c for c in ns.get("classes") or [] if "name" in c}
         self.assigned = {n: [v] if isinstance(v, str) else list(v) for n, v in (ns.get("netclass_assignments") or {}).items()}

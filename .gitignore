@@ -13,3 +13,7 @@ out/
 *_routed_*
 *_placed.*
 *_placed_*
+.venv/
+uv.lock
+dist/
+kouroute-demo/
