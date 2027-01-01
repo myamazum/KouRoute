@@ -1,0 +1,60 @@
+name: 不具合の報告 / Bug report
+description: 動かない、止まる、結果がおかしいとき / It does not run, stops, or gives a wrong result
+title: "[不具合 / Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        日本語でも英語でもかまいません。わかる所だけで大丈夫です。
+        Japanese or English, both are fine. Fill in what you know.
+
+        ここに書いたものは、だれでも読めます。公開できない基板は貼らないでください。
+        Everything here is public. Please do not attach a board that you may not share.
+  - type: textarea
+    id: what
+    attributes:
+      label: 起きたこと / What happened
+      description: 打った命令と、画面に出た文をそのまま貼ってください / The command, and what the terminal said
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: board
+    attributes:
+      label: どの基板で / Which board
+      options:
+        - 見本 / Demo board (kouroute demo)
+        - 自分の基板 / My own board
+        - その他 / Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: KouRouteとKiCadの版 / Versions of KouRoute and KiCad
+      description: "`kouroute --version` と、KiCadの「KiCadについて」 / `kouroute --version`, and About KiCad"
+      placeholder: KouRoute 0.7.0, KiCad 10.0.9
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: パソコン / Computer
+      placeholder: macOS 27 (Apple silicon) / Ubuntu 24.04 / Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: 入れ方 / How you installed it
+      options:
+        - uv
+        - リポジトリを取得して make / Copy of the repository and make
+        - AIにまかせた / An AI did it
+        - その他 / Other
+  - type: textarea
+    id: files
+    attributes:
+      label: あれば助かるもの / Helpful, if you can
+      description: "`_routed_result.json` の中身、図（.svg）、公開してよい基板ファイル（.zipにして） / `_routed_result.json`, the picture (.svg), or a board that you may share (as .zip)"

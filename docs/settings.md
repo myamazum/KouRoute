@@ -43,8 +43,12 @@
 | `hole_to_hole_mm` | 基板の設定 | 穴と穴 |
 | `npth_clearance_mm` | 間隔と穴の間隔の大きいほう | めっきなしの穴から銅まで。ねじの頭や防振ゴムの分を空けたいときに大きくする |
 | `margin_mm` | 0.02 | 格子の丸め誤差のために足す余裕 |
+| `neck_mm` | 1.0 | ピンが細くて線が出られないとき、パッドの縁からこの距離までだけ、基板の配線の中でいちばん細い幅で引く。ふつうの幅で出られるピンには使わない。使ったネットは終わりに画面へ出し、`_result.json` の `necks` にも書く。`0` なら使わない |
 | `via_in_pad` | `false` | パッドの中のビアを許す。樹脂埋め・ふためっきの製造が必要 |
+| `pad_vias` | なし | 面で受けるネットの大きなパッドの中に、面までのビアを並べる。放熱と大きな電流のため。例 `[{"nets": "GND", "min_size": 2.0, "pitch": 1.2}]` |
 | `vias_through_fixed_zones` | `true` | `fixed_zones` の銅箔をほかのネットのビアが貫くことを許す |
+
+`pad_vias` の1行に書けるもの: `nets`（書かなければ面のネット全部）、`min_size`（パッドの短い辺がこれ以上なら打つ。既定2.0mm）、`pitch`（ビアの間隔。既定1.2mm）、`via`、`drill`（書かなければそのネットの値）。ほかの層に部品のパッドや銅がある所には打ちません。ふさがない穴は、はんだを吸い込むことがあります。穴の大きさと、ふさぐかどうかは、基板と実装の業者に確かめてください。熱や電流に足りるかは計算しません。
 
 ### 探し方
 
@@ -55,9 +59,10 @@
 | `cycles` | 8 | 配線・DRC・違反除去・引き直しの最大回数。未接続が0になれば終わる |
 | `ripup_mm` | 1.0 | 3回目以降、つながらないパッドからこの距離を通るネットを引きはがす。進まないと0.5ずつ広げる |
 | `router.iterations` | 150 | 1サイクルの中の繰り返しの上限 |
-| `router.time_limit_s` | 600 | 1サイクルの配線時間の上限（秒）。繰り返しの切れ目で止まる |
+| `router.time_limit_s` | 1800 | 1サイクルの配線時間の上限（秒）。繰り返しの切れ目で止まる |
+| `router.patience` | 60 | この回数くり返しても、取り合いと未接続が減らなければ、そのサイクルを終える。`0` なら最後まで続ける |
 | `router.pf_start`、`pf_mul`、`pf_max` | 0.5、1.5、2000 | 混雑の重みの初期値、毎回の倍率、上限 |
-| `router.history` | 0.3 | 取り合いのたびに増える履歴の値 |
+| `router.history` | 1.0 | 取り合いのたびに増える履歴の値 |
 | `router.via_cost` | 10 | ビア1個の値段（格子何マス分か） |
 | `router.greedy` | `false` | 重なりをまったく許さずに引く |
 | `router.reroute_all` | `false` | 毎回すべてのネットを引き直す（遅い） |
@@ -73,6 +78,7 @@
 | `large` | なし | 動かしてよい大きな部品。ICやFETなど、パッドがいくつあってもよい。フットプリントの名前か部品番号。例 `["U*", "Q*"]`。コネクタ、取り付け穴、線を付けるパッドは入れない |
 | `at` | なし | 決めた座標に置く部品。例 `[{"part": "J1", "x": 17, "y": 24.4, "angle": 90}]`。最初にそこへ置き、あとは動かさない。`x` と `y` は部品（コートヤード）の中央で、KiCadと同じ座標（下が正）。`angle` は90の倍数で、KiCadと同じく左回り。面は変わらない |
 | `stay` | なし | `parts` や `large` に合っても動かさない部品番号 |
+| `marks` | `"corners"` | 位置合わせマーク（フィデューシャル）の置き方。`"corners"` は、ほかの部品より先に基板の隅の近くへ置く（端から4mm、3個なら3つの隅、2個なら対角）。動かすのは、基板の外にあるものと、`parts` か `large` に合うものだけ。固定したもの、`at` や `stay` に書いたものは動かさない。`"stay"` は、今の場所に残す。基板を並べる枠のほうにマークを置く人は、これを使う |
 | `near` | 下の説明 | 近くに置く部品の組。書くと既定値と入れ替わる |
 | `apart` | なし | 離しておく部品の組。例 `[{"part": "L*", "from": "Y*", "mm": 5}]`。外形どうしの距離で、目標 |
 | `short` | なし | とくに短くしたいネット。例 `[{"nets": "MOTOR_*", "weight": 3}]`。重みは、ほかの線の何倍に数えるか |
@@ -100,10 +106,10 @@
 - `nets`: ネット。例 `"MOTOR_*"`
 - `parts`: 銅箔でつなぐ部品。例 `["Q*", "J*"]`。1つのネットにつき8個まで
 - `width`: 幅の目標（mm）
-- `side`: 面。`"F"`（表、既定値）か `"B"`（裏）
+- `side`: 面。`"F"`（表、既定値）、`"B"`（裏）、`"both"`（両面を使ってよい）。`"both"` では、面をまたぐ所で両面の銅箔を重ね、`route` が重なりに0.75mmおきのビアを打って、本数を画面に出す。部品の下の抵抗までつなぐときに使う。パッドの中のビアは `via_in_pad` が `true` のときだけ
 - `clearance`: ほかの銅箔との間隔。既定値は0.2mm
 
-`place` は、この道を空けて部品を置き、できた基板に `wide copper` という名前のゾーンとして描きます。`route` は、このゾーンを動かさない銅箔として扱い、ほかの線もビアも通しません。道がないときは狭くし、それも無理なら描かずに画面に出します。幅が電流に足りるかは計算しません。
+`place` は、この道を空けて部品を置き、できた基板に `wide copper` という名前のゾーンとして描きます。`route` は、このゾーンを動かさない銅箔として扱い、ほかの線もビアも通しません。道がないときは狭くし、それも無理なら描かずに画面に出します。基板にこのゾーンがなければ、`route` が `wide` を読んで描きます。部品を動かさない基板でも使えます。ただし `place` は、`"both"` の道のために部品を空けて置くことはしません。`near` で部品を近づけてください。幅とビアの本数が電流に足りるかは計算しません。
 
 KiCadで描いた「フットプリントを禁止」のルールエリアも守ります。
 
@@ -131,8 +137,12 @@ Keys of a `net_rules` entry: `nets` (names with `*` and `?`; the part after the 
 | `edge_clearance_mm`, `hole_clearance_mm`, `hole_to_hole_mm` | from the board | Copper to edge, copper to hole, hole to hole |
 | `npth_clearance_mm` | the larger of clearance and hole clearance | Copper to unplated holes; raise it for screw heads or grommets |
 | `margin_mm` | 0.02 | Added to every spacing to absorb grid rounding |
+| `neck_mm` | 1.0 | Where a pin is too narrow for the track of its net, use the smallest track width among the nets of the board, up to this far from the edge of the pad. Pins that the full width can leave are not affected. The nets concerned are printed at the end and listed under `necks` in `_result.json`. `0` = never |
 | `via_in_pad` | `false` | Allow vias in pads; needs filled and capped vias |
+| `pad_vias` | none | A pattern of vias inside large pads of plane nets, for heat and current, e.g. `[{"nets": "GND", "min_size": 2.0, "pitch": 1.2}]` |
 | `vias_through_fixed_zones` | `true` | Allow other nets' vias through `fixed_zones` copper |
+
+Keys of a `pad_vias` entry: `nets` (default: every plane net), `min_size` (the shorter side a pad must have, default 2.0 mm), `pitch` (default 1.2 mm), `via` and `drill` (default: the net's own). Places with a pad or other copper on another layer are left out. Open holes can draw solder away from the pad: ask the board house and the assembler about the hole size and whether to fill them. Whether the vias are enough for the heat or the current is not calculated.
 
 ### Search
 
@@ -142,9 +152,10 @@ Keys of a `net_rules` entry: `nets` (names with `*` and `?`; the part after the 
 | `layer_cost` | 1.15 outer, 1.0 inner | Cost of a step per layer; keep it at 1 or more |
 | `cycles` | 8 | Maximum number of route, DRC, clean, reroute rounds; stops when nothing is open |
 | `ripup_mm` | 1.0 | From the 3rd cycle, rip nets this close to an open pad; grows by 0.5 when stuck |
-| `router.iterations`, `router.time_limit_s` | 150, 600 | Limits for one cycle; the time is checked between iterations |
+| `router.iterations`, `router.time_limit_s` | 150, 1800 | Limits for one cycle; the time is checked between iterations |
+| `router.patience` | 60 | End the cycle when contested cells and open connections have not gone down for this many iterations. `0` = go on to the end |
 | `router.pf_start`, `pf_mul`, `pf_max` | 0.5, 1.5, 2000 | Congestion weight: start, growth per iteration, cap |
-| `router.history` | 0.3 | History cost added each time a cell is contested |
+| `router.history` | 1.0 | History cost added each time a cell is contested |
 | `router.via_cost` | 10 | Price of a via, in cells |
 | `router.greedy`, `router.reroute_all` | `false` | Never allow overlaps; reroute every net in every iteration |
 | `router.max_expand` | 6000000 | Cells one search may visit |
@@ -159,6 +170,7 @@ These go inside `"place": { ... }`. Only `kouroute place` uses them; `route` doe
 | `large` | none | Large parts that may move: ICs, transistors and so on, with any number of pads, by footprint name or reference, e.g. `["U*", "Q*"]`. Leave out connectors, mounting holes and pads for wires |
 | `at` | none | Parts with a set place, e.g. `[{"part": "J1", "x": 17, "y": 24.4, "angle": 90}]`. They are put there first and then stay. `x` and `y` are the middle of the part (its courtyard) in KiCad's coordinates, y going down; `angle` is a multiple of 90, counterclockwise as in KiCad. The side does not change |
 | `stay` | none | References that stay although they match `parts` or `large` |
+| `marks` | `"corners"` | What to do with alignment marks (fiducials). `"corners"` puts them near the corners of the board before anything else (4 mm from the edges; three marks take three corners, two take a diagonal). Only marks beside the board, or named by `parts` or `large`, move; marks that are locked or named in `at` or `stay` do not. `"stay"` leaves them where they are, for people who put the marks on the frame around the boards |
 | `near` | see below | Parts that belong close together; replaces the default list |
 | `apart` | none | Parts to keep away from each other, e.g. `[{"part": "L*", "from": "Y*", "mm": 5}]`; a goal, from courtyard to courtyard |
 | `short` | none | Nets that should be especially short, e.g. `[{"nets": "MOTOR_*", "weight": 3}]`; the weight says how many times their length counts |
@@ -175,6 +187,6 @@ These go inside `"place": { ... }`. Only `kouroute place` uses them; `route` doe
 
 Keys of a `near` entry: `part` and `to` (references; `part` is kept close to a pad of `to` on the same net), `mm` (the goal, from pad centre to pad centre), `nets` to narrow it down, and `weight` (default 1) to make it stronger than others. The default covers crystal load capacitors (`C*` to `X*` and `Y*`, 3 mm), crystals (`X*` and `Y*` to `U*`, 6 mm, if they are in `large`) and resistors on nets with `FB` in their name (`R*` to `U*`, 3.5 mm).
 
-Keys of a `wide` entry: `nets`, `parts` (the parts to join, at most 8 per net, e.g. `["Q*", "J*"]`), `width` (the goal in mm), `side` (`"F"`, the default, or `"B"`) and `clearance` (default 0.2). `place` keeps the way free and draws it as a zone called `wide copper`. `route` treats that zone as fixed copper and takes neither tracks nor vias of other nets through it. Where there is not enough room the copper gets narrower; where there is none, it is left out and you are told. Whether the width is enough for the current is not calculated.
+Keys of a `wide` entry: `nets`, `parts` (the parts to join, at most 8 per net, e.g. `["Q*", "J*"]`), `width` (the goal in mm), `side` (`"F"`, the default, `"B"`, or `"both"`) and `clearance` (default 0.2). `place` keeps the way free and draws it as a zone called `wide copper`. `route` treats that zone as fixed copper and takes neither tracks nor vias of other nets through it. Where there is not enough room the copper gets narrower; where there is none, it is left out and you are told. If the board has no such zone, `route` draws them itself from `wide`, so this also works on a board whose parts stay where they are. With `"both"` the copper may change sides, for example to reach a resistor under a FET: both sides overlap there, and `route` puts vias every 0.75 mm into the overlap and prints how many. They go into pads only with `via_in_pad`. `place` does not keep room for `"both"`; use `near` to bring the parts together. Whether the width and the number of vias are enough for the current is not calculated.
 
 Rule areas drawn in KiCad that forbid footprints are respected as well.

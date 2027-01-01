@@ -7,20 +7,23 @@ import subprocess
 import sys
 import time
 
-from . import __version__, clean, config, drc
+from . import __version__, clean, config, drc, padvias, respoke
 from .board import Board, BoardError
 from .drc import KiCad
-from .export_grid import export, split_layers
+from .export_grid import WIDE, export, split_layers
 from .render import render
 from .routes import read_routes
+from .spokes import Spokes, starved
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 
 
 def binary(name):
-    for p in (os.path.join(ROOT, name), os.path.join(ROOT, name + ".exe")):
-        if os.path.exists(p):
-            return p
+    for d in (ROOT, os.path.join(HERE, "bin")):     # built by make; built by uv or pip
+        for p in (os.path.join(d, name), os.path.join(d, name + ".exe")):
+            if os.path.isfile(p):
+                return p
     sys.exit("%s is not built yet: run `make` in %s" % (name, ROOT))
 
 
@@ -59,6 +62,45 @@ def add_planes(board, cfg):
                 print("    added a %s plane on %s" % (net, layer))
 
 
+def add_wide(board, cfg):
+    """Draw the wide copper that the settings ask for, unless kouroute place has done so"""
+    if not cfg["place"]["wide"] or any(z.name == WIDE for z in board.zones):
+        return
+    from . import wide
+    from .place import parts
+    found = wide.strips(board, parts(board), cfg)
+    wide.draw(board, found)
+    print("    wide copper: %d strips, %d as wide as asked" % (len(found), wide.count(found)[0]))
+    for line in wide.lacking(found):
+        print("    " + line)
+
+
+def mend_spokes(kicad, out, cfg, vio, s, routed):
+    """Give the pads that lost spokes to the tracks another way into their zone; undo it if that does harm."""
+    stem = os.path.splitext(out)[0]
+    board = Board(out)                              # with the final zones
+    n = Spokes(board, cfg).mend(starved(vio))
+    if not n:
+        return s, vio
+    old = [stem + ".kicad_pcb.bak", stem + "_drc.json.bak"]
+    for a, b in zip((out, stem + "_drc.json"), old):
+        shutil.copyfile(a, b)
+    board.save(out)
+    vio2 = kicad.check(out, stem + "_drc.json", save=True)
+    s2 = drc.summary(vio2)
+    good = all(s2[k] <= s[k] for k in ("unconnected", "routing_errors", "other_errors"))
+    for a, b in zip((out, stem + "_drc.json"), old):
+        if good:
+            os.remove(b)
+        else:
+            os.replace(b, a)
+    print("    pads with too few spokes to a zone: %d, now %d" % (len(starved(vio)) // 2, len(starved(vio2 if good else vio)) // 2))
+    if not good:
+        return s, vio
+    routed.tracks = board.tracks
+    return s2, vio2
+
+
 def cmd_route(a):
     cfg = config.load(a.config)
     r, src, pfr, kicad = cfg["router"], os.path.abspath(a.board), binary("pfr"), KiCad()
@@ -85,32 +127,64 @@ def cmd_route(a):
     if not a.keep_tracks:
         board.tracks = []
     add_planes(board, cfg)
+    add_wide(board, cfg)
     start = w("start.kicad_pcb")
     board.save(start)
     copy_rules(src, start)
     base = drc.summary(kicad.check(start, w("start_drc.json"), save=True))
     board = Board(start)                            # now with filled planes
     fixed = {t.uid for t in board.tracks}
+    padvias.stitch(board, cfg)
+    padvias.add(board, cfg)
+    stay = {t.uid for t in board.tracks}
     print("  open connections %d, errors before routing %d" % (base["unconnected"], base["routing_errors"] + base["other_errors"]))
-    best, radius, history = None, float(cfg["ripup_mm"]), []
+    best, radius, history, thin = None, float(cfg["ripup_mm"]), [], set()
+
+    def attempt(board, name, retry, keep, reserved=(), limit=(r["time_limit_s"], r["patience"])):
+        """Route what is open, then take off what breaks a rule.  -> violations"""
+        g = w(name + "_grid")
+        info = export(board, g, cfg, retry, reserved)
+        if info["nets"]:
+            args = [pfr, g, w(name + "_routes.txt"), "--iters", r["iterations"], "--time", limit[0], "--patience", limit[1], "--pf", r["pf_start"],
+                    "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
+                    "--max-expand", r["max_expand"], "--neck", cfg["neck_mm"], "--conflicts", w(name + "_conflicts.txt")]
+            run_pfr(args + ["--greedy"] * bool(r["greedy"]) + ["--reroute-all"] * bool(r["reroute_all"]), w(name + "_pfr.log"), a.verbose)
+            thin.update(read_routes(board, w(name + "_routes.txt"), info))
+        vio = check(board, name)
+        for _ in range(6):                          # removing one item can uncover another violation
+            if not clean.strip(board, vio, keep):
+                break
+            vio = check(board, name)
+        return vio
+
+    def again(path, todo, held, number, far):
+        """Carry out the plans of respoke.py on the board at path.  -> path and violations of the new board"""
+        board, gone = Board(path), set().union(*(p.nets for p in todo))
+        keep = stay | {t.uid for p in held + todo for t in p.new}
+        board.tracks = [t for t in board.tracks if t.net not in gone or t.uid in keep] + [t for p in todo for t in p.new]
+        print("  room for %d pads: %d nets again" % (len({p.pad for p in todo}), len(gone)), flush=True)
+        name, reach = "s%d" % number, float(cfg["ripup_mm"])
+        if far:
+            clean.ripup(board, [p.spot for p in todo], 2 * reach, sorted(cfg["planes"]), keep)
+        rounds = 2 if far else 1                    # far: move more of the neighbours as well
+        for k in range(rounds):
+            vio = attempt(board, name, False, keep, [(p.net, p.layer, p.spot, p.radius) for p in held + todo], (60, 25))
+            if not drc.spots(vio):
+                break
+            if k < rounds - 1:
+                clean.ripup(board, drc.spots(vio), reach * (k + 1), sorted(cfg["planes"]), keep)
+        new = w(name + ".kicad_pcb")
+        vio = kicad.check(new, w(name + "_drc.json"), save=True)
+        if starved(vio):
+            _, vio = mend_spokes(kicad, new, cfg, vio, drc.summary(vio), board)
+        return new, vio
+
     for c in range(1, int(cfg["cycles"]) + 1):
         t1 = time.time()
         print("cycle %d" % c, flush=True)
         if c >= 3:                                  # plain rerouting got stuck: make room around the open pads
             clean.ripup(board, best["open"], radius, sorted(cfg["planes"]), fixed)
-        g = w("c%d_grid" % c)
-        info = export(board, g, cfg, c > 1)
-        if info["nets"]:
-            args = [pfr, g, w("c%d_routes.txt" % c), "--iters", r["iterations"], "--time", r["time_limit_s"], "--pf", r["pf_start"],
-                    "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
-                    "--max-expand", r["max_expand"], "--conflicts", w("c%d_conflicts.txt" % c)]
-            run_pfr(args + ["--greedy"] * bool(r["greedy"]) + ["--reroute-all"] * bool(r["reroute_all"]), w("c%d_pfr.log" % c), a.verbose)
-            read_routes(board, w("c%d_routes.txt" % c), info)
-        vio = check(board, "c%d" % c)
-        for _ in range(6):                          # removing one item can uncover another violation
-            if not clean.strip(board, vio, fixed):
-                break
-            vio = check(board, "c%d" % c)
+        vio = attempt(board, "c%d" % c, c > 1, fixed)
         s = drc.summary(vio)
         history.append(dict(cycle=c, unconnected=s["unconnected"], routing_errors=s["routing_errors"], tracks=count(board, False),
                             vias=count(board, True), seconds=round(time.time() - t1, 1)))
@@ -132,8 +206,20 @@ def cmd_route(a):
         os.makedirs(os.path.dirname(out), exist_ok=True)
     board.save(out)
     copy_rules(src, out)
-    s = drc.summary(kicad.check(out, stem + "_drc.json", save=True))
-    s.update(tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
+    vio = kicad.check(out, stem + "_drc.json", save=True)
+    s = drc.summary(vio)
+    if starved(vio):
+        s, vio = mend_spokes(kicad, out, cfg, vio, s, board)
+    if starved(vio) and not s["unconnected"]:       # tracks close these pads in
+        path, _ = respoke.improve(out, vio, cfg, stay, again)
+        if path != out:
+            shutil.copyfile(path, out)
+            shutil.copyfile(os.path.splitext(path)[0] + "_drc.json", stem + "_drc.json")
+            board = Board(out)
+            with open(stem + "_drc.json", encoding="utf-8") as f:
+                s = drc.summary(drc.read(json.load(f)))
+    necks = sorted({t.net for t in board.tracks if t.uid in thin})
+    s.update(necks=necks, tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
              seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
     with open(stem + "_result.json", "w") as f:
         json.dump(s, f, indent=1)
@@ -141,7 +227,29 @@ def cmd_route(a):
         render(Board(out), stem + ".svg")
     print("\n%s\n  open connections %d (was %d), routing errors %d, other errors %d, warnings %d\n  tracks %d, vias %d, %.0f s"
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
+    if necks:
+        print("  thinner than asked for a short way at narrow pins: " + ", ".join(necks))
     return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1
+
+
+def cmd_demo(a):
+    """Copy a demo board into a new folder and route it"""
+    name = "demo_%dlayer" % a.layers
+    src = next((d for d in (os.path.join(HERE, "examples"), os.path.join(ROOT, "examples")) if os.path.exists(os.path.join(d, name + ".kicad_pcb"))), None)
+    if not src:
+        sys.exit("the demo boards are missing from this copy of KouRoute")
+    if os.path.exists(a.folder):
+        sys.exit("%s exists already: remove it, or name another folder: kouroute demo FOLDER" % a.folder)
+    KiCad()                                         # says so if there is no KiCad, before anything is written
+    os.makedirs(a.folder)
+    for ext in (".kicad_pcb", ".kicad_pro", ".json"):
+        shutil.copyfile(os.path.join(src, name + ext), os.path.join(a.folder, name + ext))
+    board = os.path.join(a.folder, name + ".kicad_pcb")
+    bad = main(["route", board, "-c", os.path.join(a.folder, name + ".json")])
+    print("\n%s\n  before: %s\n  after:  %s   (open it in KiCad)\n  picture: %s"
+          % (("NG: some connections or errors are left", "OK: the demo board is fully routed")[not bad],
+             board, os.path.join(a.folder, name + "_routed.kicad_pcb"), os.path.join(a.folder, name + "_routed.svg")))
+    return bad
 
 
 def count(board, via):
@@ -174,6 +282,9 @@ def main(argv=None):
     t = sub.add_parser("parts", help="list the parts: reference, value, footprint, side, size and place of the middle, nets")
     t.add_argument("board")
     t.add_argument("--pads", action="store_true", help="also every pad with its place and net")
+    m = sub.add_parser("demo", help="try KouRoute: copy a demo board into a new folder and route it")
+    m.add_argument("folder", nargs="?", default="kouroute-demo", help="new folder; default kouroute-demo")
+    m.add_argument("--layers", type=int, choices=(2, 4), default=4, help="which demo board (default 4)")
     d = sub.add_parser("drc", help="run KiCad's DRC and print a summary")
     d.add_argument("board")
     p = sub.add_parser("render", help="draw every copper layer side by side as SVG")
@@ -187,6 +298,8 @@ def main(argv=None):
         if a.cmd == "place":
             from .place import cmd_place
             return cmd_place(a, config.load(a.config))
+        if a.cmd == "demo":
+            return cmd_demo(a)
         if a.cmd == "parts":
             from .place import listing
             b = Board(a.board)
