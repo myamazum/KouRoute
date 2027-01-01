@@ -10,11 +10,36 @@ Making a board in KiCad goes in this order: draw the schematic, place the parts 
 2. **Run KouRoute.** Run one command with that file. KouRoute draws the tracks and then runs KiCad's DRC, the check for tracks that are too close, pads that are not joined, and so on.
 3. **Check the result in KiCad.** The routed board is a separate, new file. Open it in KiCad, look at it, and correct it by hand where needed. Your original file does not change.
 
-There are two ways to use it. The recommended one is to [let an AI do it](#let-an-ai-do-it-recommended), from getting KouRoute to routing the board. [Typing the commands yourself](#install) is described below that.
+To see it work first, go to [Try it on a demo board](#try-it-on-a-demo-board).
+
+For your own board, there are two ways to use it. The recommended one is to [let an AI do it](#let-an-ai-do-it-recommended), from getting KouRoute to routing the board. [Typing the commands yourself](#install) is described below that.
 
 ![The four-layer demo after routing](docs/images/demo_4layer.svg)
 
 The demo board (34×26 mm, 4 layers, 47 nets) goes from 116 open connections to 0, with 0 DRC errors, in about 4 seconds including DRC.
+
+## Try it on a demo board
+
+This routes one demo board. You need two things: KiCad (7 or later) and [uv](https://docs.astral.sh/uv/getting-started/installation/), a program that runs Python tools with one line. You do not need Git or a C compiler.
+
+1. **Install uv**, if you do not have it. On macOS and Linux, run this in a terminal, then open a new terminal. With Homebrew, it is `brew install uv`. On Windows, run `winget install --id=astral-sh.uv -e` in PowerShell, then open a new window.
+
+   ```
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+2. **Route the demo board.**
+
+   ```
+   uvx --from https://github.com/kouhei1970/KouRoute/archive/refs/tags/v0.7.0.zip kouroute demo
+   ```
+
+3. **Look at it in KiCad.** When the last lines start with `OK`, open `demo_4layer_routed.kicad_pcb` in the new folder `kouroute-demo`. The board before routing, `demo_4layer.kicad_pcb`, is in the same folder.
+
+- **Time**: on computers that already had uv, the first run took less than 20 seconds (a Linux computer and a MacBook Air), later runs about 5 seconds.
+- **Disk space**: on a computer without a C compiler, uv downloads one by itself ([ziglang](https://pypi.org/project/ziglang/), about 100 MB) and keeps it in its cache. The cache then takes about 500 MB. `uv cache clean` empties it, for other tools that you use with uv as well.
+- **If it does not work**: please paste what the terminal says into a [bug report](https://github.com/kouhei1970/KouRoute/issues/new/choose).
+- **If it works**: tell us with "I tried it" in the same place. It helps a lot.
 
 ## Let an AI do it (recommended)
 
@@ -103,6 +128,28 @@ The steps written for the AI are in [AGENTS.md](AGENTS.md). "Routing only" was t
 
 From here on, this is about typing the commands yourself.
 
+### With uv (recommended)
+
+With KiCad and [uv](https://docs.astral.sh/uv/getting-started/installation/), one line installs it:
+
+```
+uv tool install https://github.com/kouhei1970/KouRoute/archive/refs/tags/v0.7.0.zip
+```
+
+`kouroute` then works in every folder. Where the examples below say `python3 kouroute`, type `kouroute`.
+
+```
+kouroute route YOUR_BOARD.kicad_pcb
+```
+
+- **Newer version**: change the version number in the line above and run it again.
+- **Remove it**: `uv tool uninstall kouroute`
+- **KiCad somewhere else**: set `KICAD_CLI=/path/to/kicad-cli`.
+
+### From a copy of the repository
+
+This is for people who want to read or change the code. It also gives you the `examples/` that are used below.
+
 You need:
 
 - KiCad 10 or later (KouRoute uses its `kicad-cli`). KiCad 7 to 9 should work too if Python can import `pcbnew`
@@ -125,21 +172,22 @@ In the examples below, `python3` means the Python that has numpy (`venv/bin/pyth
 
 ### KiCad versions, and what was tested
 
-As of 26 December 2026:
+As of 28 December 2026:
 
 | KiCad | DRC and zone filling | Tested |
 |---|---|---|
-| 11 development build (nightly of 25 December 2026, `11.0.0-rc1-489-ged28852a11`) | `kicad-cli` | macOS 27: both demo boards and the hard KouESC example. RC1 itself and the final release have not been tried |
+| 11.0.0 RC1 | `kicad-cli` | macOS 27.3: both demo boards, and the hard KouESC example as placed by `place`. The final release has not been tried |
+| 11 development build (nightly of 25 December 2026, `11.0.0-rc1-489-ged28852a11`) | `kicad-cli` | macOS 27: both demo boards and the hard KouESC example |
 | 10 (latest stable; [10.0.9 was released on 12 December 2026](https://www.kicad.org/blog/2026/12/KiCad-10.0.9-Release/)) | `kicad-cli` | 10.0.9 (macOS 27) and 10.0.8 (Ubuntu 27.04, in development): both demo boards and the hard KouESC example |
 | 9 | `pcbnew` | 9.0.8 (Ubuntu 26.04): both demo boards and the hard KouESC example |
 | 8 | `pcbnew` | 8.0.8 (Ubuntu 25.04): both demo boards and the hard KouESC example |
 | 7 | `pcbnew` | 7.0.11 (Ubuntu 24.04): both demo boards and the hard KouESC example |
 
 - With every version in the table, all three boards ran from start to end and finished with nothing open and no DRC errors. The table is about routing (`route`).
-- Placement (`place`) was tried with KiCad 7.0.11, 8.0.8, 9.0.8 and 10.0.8 on Linux: the four-layer demo placed anew, the same demo starting with its parts in a heap, and the hard KouESC example as placed by `place` were all routed to nothing open and no DRC errors in every version. Placement has not been tried on macOS or with KiCad 11 yet. The way KiCad 11 writes places is covered by a small test file.
+- Placement (`place`) was tried with KiCad 7.0.11, 8.0.8, 9.0.8 and 10.0.8 on Linux: the four-layer demo placed anew, the same demo starting with its parts in a heap, and the hard KouESC example as placed by `place` were all routed to nothing open and no DRC errors in every version. On macOS 27.3, KiCad 10.0.8 and 11.0.0 RC1 gave the same result for the four-layer demo placed anew and for the hard KouESC example as placed by `place`. Starting with the parts in a heap was tried on macOS with 11.0.0 RC1 only, again with the same result. The final release of KiCad 11 has not been tried yet.
 - KiCad 11 was installed next to 10, in a different place. In that case, set `KICAD_CLI` to the `kicad-cli` of 11; otherwise the 10 in the usual place is used.
 - The `pcbnew` Python module is [planned to be removed in KiCad 11](https://dev-docs.kicad.org/en/apis-and-binding/pcbnew/). KouRoute therefore reads and writes the board file itself, and does not use `pcbnew` from KiCad 10 on.
-- Windows, and KiCad 11 on Linux, have not been tried. Reports are welcome, whether it worked or not.
+- On Windows, on a Mac with an Intel processor (macOS 15, KiCad 10.0.9), and with KiCad 11 (11.0.0 RC1) on Linux, only the demo boards have been tried: two layers, four layers, and four layers with the small parts placed anew. Installed with uv, all three were routed to nothing open and no DRC errors (29 December 2026, Windows Server 2025 with KiCad 10.0.9, [automatic check](.github/workflows/check.yml)). An everyday Windows 11 computer and larger boards have not been tried. Reports are welcome, whether it worked or not.
 
 ## Use
 
@@ -231,6 +279,7 @@ python3 kouroute place examples/kouesc_hard/kouesc_hard.kicad_pcb -c examples/ko
 
 - **Yours to decide**: where connectors, mounting holes and pads for wires are, and the side of every part. Set the places in KiCad, or give coordinates with `at` in the settings.
 - **Parts that are not placed yet** may stay in the heap beside the outline. If a part there is in none of `parts`, `large` and `at`, KouRoute stops and names it.
+- **Alignment marks** (the fiducials that assembly machines look for) go near the corners of the board, far from each other, before anything else is placed. Locked marks stay. If your marks belong on the frame around the boards, `"marks": "stay"` leaves them beside the board.
 - **Write the rules of your circuit into the settings.** KouRoute does not understand the circuit; without rules it only sees what is connected to what.
 
 ```json
@@ -312,7 +361,7 @@ For routing, these three cover most boards; all keys are in [docs/settings.md](d
    `cost = distance × (layer cost + history) × (1 + congestion weight × nets using the cell)`
 
 3. **Search.** One path is an A* search over 8 directions and layer changes. A net with many pads grows as a tree towards the nearest open pad. A plane net only looks for the nearest place for a via.
-4. **Back to KiCad.** The paths become tracks and vias. KiCad's DRC decides; whatever breaks a rule is removed and routed again. From the third round, nets close to an open pad are ripped up as well.
+4. **Back to KiCad.** The paths become tracks and vias. KiCad's DRC decides; whatever breaks a rule is removed and routed again. From the third round, nets close to an open pad are ripped up as well. At the end, a pad with too few spokes to a zone gets a short track into it where there is room.
 
 The router itself, [`src/pfr.c`](src/pfr.c), is one C99 file that knows nothing about KiCad. Its input format is described in the file.
 
@@ -406,20 +455,92 @@ Power and motor tracks 0.12 to 0.3 mm (the widths in `kouesc_hard.json`):
 - By default, KiCadRoutingTools added a VBAT plane on inner layer 4 and ran a few signals on inner layer 1.
 - For boards that need differential pairs or length matching, KiCadRoutingTools is the better choice, because it can do both.
 
+### Compared with other placement tools
+
+On 28 December 2026, eight open tools that can place parts automatically and KouRoute 0.5.1 were run on the same boards. Only the placements by KouRoute and PCBCraft could be routed with nothing open and no errors on all three boards. PCBCraft places far faster.
+
+![Front side of the four-layer demo as placed by eight of the nine tools.](docs/images/placers.svg)
+
+The picture shows the front of the four-layer demo. Place and Route Plugin could not fit the parts on a board of this size.
+
+Each cell is "open connections / DRC errors / vias / total track length in mm", counted by the DRC of KiCad 10.0.8 with the same design rules.
+
+| Placed by | Four-layer demo, routed by KouRoute | Four-layer demo, routed by Freerouting | Tigard, routed by KouRoute | Tigard, routed by Freerouting |
+|---|---|---|---|---|
+| Original placement (by the author of the board) | 0 / 0 / 111 / 582 | 0 / 0 / 67 / 861 | 0 / 0 / 215 / 1264 | 0 / 0 / 120 / 1709 |
+| KouRoute 0.5.1 | 0 / 0 / 100 / 500 | 0 / 0 / 88 / 658 | 0 / 0 / 247 / 1439 | 0 / 0 / 171 / 1875 |
+| [PCBCraft 0.1.12](https://github.com/hardcraft-ai/pcbcraft) | 0 / 0 / 123 / 592 | 0 / 0 / 106 / 767 | 0 / 0 / 283 / 1535 | 0 / 0 / 171 / 1968 |
+| [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) `1dc0899` | 5 / 0 / 92 / 412 | 4 / 0 / 69 / 595 | 0 / 0 / 236 / 1388 | 0 / 0 / 161 / 1872 |
+| [CadMust-Neo](https://github.com/remiblokker/CadMust-Neo) `bbed168` | 14 / 0 / 95 / 422 | 9 / 0 / 73 / 580 | 0 / 0 / 301 / 1794 | 0 / 0 / 174 / 2084 |
+| [kicad-tools 0.39.0](https://github.com/rjwalters/kicad-tools) | 10 / 14 / 152 / 890 | 10 / 14 / 102 / 1034 | overlaps | overlaps |
+| [Open Auto Router](https://github.com/semmelrinde/OpenAutoRouter) `a8b0501` | 18 / 0 / 73 / 268 | 17 / 0 / 58 / 420 | not done in 7 min | 6 / 4 / 161 / 1960 |
+| [Place and Route Plugin 0.4.0](https://github.com/rschiefarch/place-route-kicad) | did not fit | did not fit | did not fit | did not fit |
+| [atoplace](https://github.com/glovepost/atoplace) `722be5a` | 1 part off the board | 1 part off the board | 5 parts off the board | 5 parts off the board |
+| [pyplacer](https://github.com/ajokela/pyplacer) `34baa02` | overlaps | overlaps | not done in 15 min | not done in 15 min |
+
+The large demo was placed three times with different random numbers, and every placement was routed by Freerouting (for CadMust-Neo and Place and Route Plugin, one placement only).
+
+| Placed by | Run 1 | Run 2 | Run 3 | Parts left outside the board |
+|---|---|---|---|---|
+| KouRoute 0.5.1 | 0 / 0 / 443 / 6521 | 0 / 0 / 422 / 6429 | 0 / 0 / 416 / 5235 | 0 |
+| PCBCraft 0.1.12 | 0 / 0 / 478 / 6195 | 0 / 0 / 466 / 5483 | 0 / 0 / 429 / 5467 | 3 marks |
+| KiCadRoutingTools | 0 / 0 / 407 / 6757 | 0 / 0 / 461 / 6438 | 1 / 0 / 450 / 6966 | 0 |
+| CadMust-Neo | 1 / 1 / 488 / 5901 | - | - | 0 |
+| Place and Route Plugin 0.4.0 | 1 / 8 / 452 / 6365 | - | - | 0 |
+| Original placement (by the author of the board) | 0 / 0 / 450 / 6021 | - | - | 0 |
+
+- **Four-layer demo**: `examples/demo_4layer` of KouRoute. 34×26 mm, 29 parts to place.
+- **Tigard**: the open hardware board [Tigard](https://github.com/tigard-tools/tigard). 46×46 mm, four layers, 73 parts to place.
+- **Large demo**: the demo that comes with Place and Route Plugin. 90×80 mm, 86 parts, two signal layers.
+
+The placing times are approximate: measured in a four-core cloud machine while other jobs were running.
+
+| Tool | License | Placing time (seconds, boards in the order above) | Remarks |
+|---|---|---|---|
+| KouRoute 0.5.1 | MIT | 8 / 38 / 185-295 | Makes six placements, routes each as a trial and keeps the best. On the large demo its own router (`route`) did not finish with the default settings |
+| PCBCraft 0.1.12 | Apache-2.0 | 2 / 10 / 2 | Very fast. On Tigard the default settings left parts overlapping, so tighter ones were used (`--style compact --spacing 0.1 --effort 4`) |
+| KiCadRoutingTools `1dc0899` | MIT | 56 / 182 / 374 | Meant to be used with groups of parts written first by an AI or a person. Tigard used the example its author ships; for the other two boards the groups were made mechanically from the netlist for this comparison |
+| CadMust-Neo `bbed168` | MIT | 13 / 39 / 51 | A KiCad plugin. On Tigard, pads overlapped in two of three runs |
+| kicad-tools 0.39.0 | MIT | 600 / 600 / 600 | A toolkit for KiCad; placement is one part of it. It was stopped at 600 seconds, so a full run may do better |
+| Open Auto Router `a8b0501` | GPL-3.0 | 12 / 27 / 45 | A KiCad plugin. It expects a person to place the connectors, and it moved one part to the back on Tigard |
+| Place and Route Plugin 0.4.0 | GPL-3.0 | - / - / 90 | Leaves lanes for tracks between the parts, so the two small boards were too small for it. It also routes, and its author's own example has nothing open (see below) |
+| atoplace `722be5a` | MIT | 14 / 30 / 24 | Its author describes it as an early stage of development |
+| pyplacer `34baa02` | BSD-3-Clause | 233 / >900 / >900 | Places on the front only and does not rotate parts. The two boards with more parts were not done in 15 minutes |
+
+- **What favours KouRoute**: the four-layer demo was made for KouRoute. KouRoute tries six placements inside and picks one with its own router, so the columns routed by KouRoute favour it most. Its settings were also written by the people who make KouRoute.
+- **What speaks against KouRoute**: on Tigard, the placement by KiCadRoutingTools needed slightly less track, and the one made by a person needed the least of all. On the large demo KouRoute's own router (`route`) does not finish with its default settings, so Freerouting was used (the placement of run 3 was routed completely by `route` too, once `retry_width` allowed thinner supply tracks), and its placements needed slightly more track on average than those by PCBCraft, which is also far faster.
+- **Large demo**: all three placements by PCBCraft ended with nothing open and no errors. Three alignment marks, which need no tracks, stayed outside the board each time. KouRoute's three also ended with nothing open and no errors, with the marks inside the board. Of the placements by KiCadRoutingTools, two ended with nothing open and one with one open connection.
+- **Around the marks**: on the large demo, tracks too close to the alignment marks gave 55 errors in all for the placements by KiCadRoutingTools, CadMust-Neo and Place and Route Plugin. The wide clearance around the marks does not reach Freerouting, so this is no fault of the placements, and these errors are left out of the table.
+- **Place and Route Plugin**: it is meant to be used together with its own router, so comparing the placement alone puts it at a disadvantage. The routed example its author publishes (76.7×72 mm) has nothing open when counted with KiCad 10.0.8; 13 pads have too few spokes to a plane. "Original placement" in the table is the way the parts are placed in that example, routed again by Freerouting.
+- **Same for all**: connectors and mounting holes were locked at their original places (even so, Place and Route Plugin moved two pin headers on the large demo, and atoplace one connector on Tigard), and all other parts started outside the board. Only the positions were copied to the same board, which was then routed.
+- **Luck**: tools that use random numbers were run three times; the best run is shown, judged with KouRoute's router by open connections, then errors, then track length. KouRoute, kicad-tools and atoplace were run once. On the large demo all three runs are shown for KouRoute, PCBCraft and KiCadRoutingTools; for Place and Route Plugin it is the second, which had the fewest overlaps.
+- **Errors that were there before**: Tigard has a few errors in its original design. They were subtracted. The four errors of Open Auto Router and the 14 of kicad-tools are copper that was placed too close to the board edge.
+- **Freerouting**: the version of 26 December 2026 (`79d9e32`), without the final optimization, limited to 8 minutes for the two small boards and 15 minutes for the large demo. Runs that were not done in 15 minutes were repeated with 35 minutes (run 1 of KouRoute, runs 2 and 3 of KiCadRoutingTools, and CadMust-Neo). No signal track may run in the layers that hold the GND and supply planes.
+- The other tools ran close to their default settings; someone who knows them well may get better results. These are only three boards, and others may give a different order.
+
+Only read about, not run:
+
+- [Smart Placer](https://github.com/bouraschihab1-star/kicad-smart-placer): not run, because it does not state terms that allow its use.
+- [Quilter](https://quilter.ai/free-ai-pcb-design): a cloud service that places and routes. It reads KiCad files.
+- [DeepPCB](https://deeppcb.com/ai-powered-pcb-placement-by-deeppcb/): a cloud service that places and routes.
+- [Allegro X AI](https://resources.pcb.cadence.com/blog/2024-generative-ai-for-pcb-design-with-allegro-x-ai): automatic placement in Cadence's design software.
+- [Flux](https://www.flux.ai/docs/tutorials/copilot-use-cases/auto-layout): automatic layout in a design tool that runs in the browser.
+
 ## Limits
 
 - No differential pairs and no length matching. Route fast signals such as USB or camera lines by hand and keep them with `--keep-tracks`.
 - Current is not considered. Make high-current paths first, with zones or wide tracks.
-- No vias for heat or high current are added to large pads, such as those under ICs. Even with `via_in_pad`, such a pad may get no via at all. Place them in KiCad first and keep them with `--keep-tracks`, or add them afterwards.
+- Unless asked, no vias for heat or high current are added to large pads, such as those under ICs. For nets with a plane, the setting [`pad_vias`](docs/settings.md#spacing) adds them. For other nets, place them in KiCad first and keep them with `--keep-tracks`, or add them afterwards.
 - `route` does not move parts. When open connections stop falling, moving parts in the crowded area helps more than running longer.
 - `place` does not move parts to the other side or use angles such as 45 degrees. Put connectors where you want them.
-- `place` keeps room for wide copper only on the nets listed under `wide`, on one side of the board, and does not calculate whether the width is enough. Short copper to current-sense resistors, or copper that changes sides, is up to you.
+- `place` keeps room for wide copper only on the nets listed under `wide`, and does not calculate whether the width is enough. Copper that changes sides ([`"side": "both"`](docs/settings.md)) is drawn, but no room is kept for it.
 - With large parts, the result depends a lot on the random numbers. Raise `--seeds`, look at the pictures and choose.
 - Through vias only.
 - Tracks sit on the 0.05 mm grid.
 - Custom rules (`.kicad_dru`) are not read while routing. The DRC does apply them, so tracks that break one are removed and routed again.
 - Not supported: file formats of KiCad 5 and older, scaled footprints, ellipses on copper layers.
-- Large boards take time.
+- Large boards take time. Up to 0.6.0, the large demo in [Compared with other placement tools](#compared-with-other-placement-tools) (77×72 mm, 340 connections, two of its four layers for signals) did not finish with the default settings. Since then it does: its author's placement and the one by KouRoute were both routed to nothing open and no routing errors (31 December 2026, Linux with 4 cores, KiCad 10.0.9, both at the same time, about 15 and 9 minutes). Pads with too few thermal spokes are down to none as well, because the tracks in their way are routed again. Boards with many more parts have not been tried.
+- Where a pin is too narrow for the track of its net, the track is made thinner close to the pad (up to 1 mm by default, [`neck_mm`](docs/settings.md#english)). This includes supply nets. The nets concerned are named at the end: check that the thin piece carries the current.
 
 Always check an autorouted board yourself before ordering it.
 
