@@ -4,7 +4,7 @@
 
 ## このリポジトリに含まれるもの / Included in this repository
 
-- **KouRoute（上流 / upstream）** — Copyright (c) 2026 こうへい (Kouhei). [MIT License](LICENSE). [Upstream 0.5.0](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad).
+- **KouRoute（上流 / upstream）** — Copyright (c) 2026 こうへい (Kouhei). [MIT License](LICENSE). [Upstream 0.7.0](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902).
   上流から引き継いだ実装、文書及び基板例について、元の著作権表示と許諾文を保持しています。
   The original copyright and permission notice are retained for the implementation, documentation and board examples inherited from upstream.
 - **フォークの追加・改修 / Contributions to this fork** — Copyright (c) 2026 Mitsuhiro Yamazumi. [MIT License](LICENSE).

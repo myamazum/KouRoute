@@ -4,7 +4,7 @@
 
 ## Where to make a change
 
-`dev/all` extends [upstream 0.5.0](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad) with routing plans and design review. The CLI's `--version` and the routing and placement JSON results identify the fork as `0.5.0+dev.all`. Record the commit ID when reporting an issue because several commits may carry that version.
+`dev/all` extends [upstream 0.7.0](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902) with routing plans and design review. The CLI's `--version` and the routing and placement JSON results identify the fork as `0.7.0+dev.all`. Record the commit ID when reporting an issue because several commits may carry that version.
 
 ```mermaid
 flowchart TD

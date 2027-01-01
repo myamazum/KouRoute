@@ -4,7 +4,7 @@
 
 ## どの変更がどの判定に影響するか
 
-`dev/all` は[上流の0.5.0](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad)に配線計画と設計の見直し機能を追加した版です。`--version` と配線・配置の結果JSONには `0.5.0+dev.all` と記録します。同じ版に複数のコミットがあるため、不具合を報告するときはコミットIDも残してください。
+`dev/all` は[上流の0.7.0](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902)に配線計画と設計の見直し機能を追加した版です。`--version` と配線・配置の結果JSONには `0.7.0+dev.all` と記録します。同じ版に複数のコミットがあるため、不具合を報告するときはコミットIDも残してください。
 
 ```mermaid
 flowchart TD

@@ -36,6 +36,22 @@ class Settings(unittest.TestCase):
                            ("pours", [{"net": "GND"}])]:
             self.check_bad(json.dumps({key: value}))
 
+    def test_upstream_settings(self):
+        for bad in ({"pad_vias": [None]}, {"pad_vias": [{"pitch": 0}]},
+                    {"pad_vias": [{"drill": "1"}]}, {"neck_mm": -1},
+                    {"place": {"marks": "bad"}}, {"router": {"patience": False}}):
+            self.check_bad(json.dumps(bad))
+        settings = {"pad_vias": [{"pitch": 1.2}], "neck_mm": 0, "router": {"patience": 0},
+                    "place": {"marks": "stay", "wide": [{"nets": "SW", "parts": ["Q*"],
+                                                          "width": 2, "side": "both"}]}}
+        self.file.write_text(json.dumps(settings))
+        cfg = config.load(self.file)
+        for key in settings:
+            if isinstance(settings[key], dict):
+                self.assertLessEqual(settings[key].items(), cfg[key].items())
+            else:
+                self.assertEqual(cfg[key], settings[key])
+
     def test_placement(self):
         for value in (None, {"center": [0]}, {"gap_mm": -1}, {"mirror": "yy"},
                       {"near": [{"part": "C1"}]}, {"keepouts": [{"side": "B", "box": [1, 2, 3, "4"]}]}):

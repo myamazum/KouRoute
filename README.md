@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [コマンド一覧](docs/commands.ja.md) · [開発と検証](docs/development.ja.md) · [ライセンスと外部ツール](THIRD_PARTY.md)
 
-このリポジトリの `dev/all` は、[こうへい氏のKouRoute 0.5.0](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad) をもとに Mitsuhiro Yamazumi が機能を追加した開発版です。KiCadで部品を配置した基板を **KiCadRoutingTools（KRT）で配線** し、候補ごとにKiCadの設計規則と、設計者が指定した条件を確認します。配線済みの基板では、残す配線を決めて一部だけを引き直せます。
+このリポジトリの `dev/all` は、[こうへい氏のKouRoute 0.7.0](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902) をもとに Mitsuhiro Yamazumi が機能を追加した開発版です。KiCadで部品を配置した基板を **KiCadRoutingTools（KRT）で配線** し、候補ごとにKiCadの設計規則と、設計者が指定した条件を確認します。配線済みの基板では、残す配線を決めて一部だけを引き直せます。
 
 たとえばモータと受光回路を同じ基板に載せる場合、モータの配線を固定し、センサ信号とモータ配線の最小間隔を指定できます。KiCadの設計ルールチェック（DRC）を通過したあとも、信号線の幅全体が隣接層のGND銅箔に収まるかを調べられます。ここで評価するのは配線の形状です。ノイズ、インピーダンス、許容電流は別途評価してください。
 

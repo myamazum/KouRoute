@@ -32,11 +32,17 @@ Prefer an unrouted board for `place`. Use `--drop-tracks` to omit tracks and via
 ## Built-in routing, DRC and rendering
 
 ```sh
+python -m kouroute demo out/demo
 A=examples/demo_2layer
 python -m kouroute route "$A.kicad_pcb" -c "$A.json" -o out/routed.kicad_pcb
 python -m kouroute drc out/routed.kicad_pcb -o out/check.json
 python -m kouroute render out/routed.kicad_pcb out/layers.svg --title "Demo"
 ```
+
+- `demo` copies and routes a sample in a new directory. Use `--layers 2` for the two-layer board.
+- The built-in 0.7.0 router can narrow traces near fine pins. Check `necks` and `net_stats` in `_result.json`. To avoid narrowing, set `neck_mm` to zero and review any `retry_width` settings.
+- `--reroute-net` limits routing to the selected nets. It skips wide copper zones, pad vias, stitching vias and thermal spoke repairs.
+- With `--keep-tracks`, omit entries in `pours` that would duplicate existing zones. Overlaps can produce `zones_intersect` violations under `other_errors`.
 
 - By default `route` removes all existing tracks and vias from its working copy. Use either `--keep-tracks` to retain them all or `--reroute-net NAME` to reroute only unlocked copper on exact, repeatable net names. Use `--work` for a new work directory and `-v` for progress details. Both `place` and `route` accept `--no-render` to omit the SVG.
 - `route` returns 0 when both open connections and routing errors are zero, otherwise 1. Also review `other_errors`, `warnings` and per-net `net_stats` in `_result.json`.

@@ -22,3 +22,6 @@ KiCadRoutingTools-*.zip
 *.kicad_pcb-bak
 *.kicad_sch-bak
 ~*.lck
+uv.lock
+dist/
+kouroute-demo/

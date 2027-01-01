@@ -20,6 +20,7 @@ test: pfr kpl
 	$(PYTHON) tests/test_stats.py
 	$(PYTHON) tests/test_place.py
 	$(PYTHON) tests/test_place_output.py
+	$(PYTHON) tests/test_spokes.py
 
 clean:
 	rm -f pfr kpl

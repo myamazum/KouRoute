@@ -35,7 +35,14 @@ venv/bin/pip install numpy
 PYTHON=venv/bin/python sh tests/try.sh
 ```
 
-Go on only if the last line starts with `OK`. If it starts with `NG`, read the log it names; if the cause is not on this computer (KiCad, numpy, compiler), tell the person before you go on. If KiCad is not found, set `KICAD_CLI=/path/to/kicad-cli` (KiCad 7 to 9: `KICAD_PYTHON=/path/to/the/python/that/has/pcbnew`).
+If there is no C compiler or make but `uv` is there, run this instead. uv then downloads a compiler (about 100 MB) and numpy into its cache outside this folder, so tell the person first. Use `.venv/bin/python` wherever the steps below say `venv/bin/python`.
+
+```
+uv sync
+uv run kouroute demo out/demo
+```
+
+Go on only if the last line starts with `OK` (`kouroute demo` says `OK` above the names of the files). If it starts with `NG`, read the log it names; if the cause is not on this computer (KiCad, numpy, compiler), tell the person before you go on. If KiCad is not found, set `KICAD_CLI=/path/to/kicad-cli` (KiCad 7 to 9: `KICAD_PYTHON=/path/to/the/python/that/has/pcbnew`).
 
 ## 2. Look at the board
 
@@ -70,7 +77,7 @@ Ask only what the person has not told you and the board does not show:
 - Which nets should be a plane, and on which layer? (Usual for four layers: GND on `In1.Cu`.) Should the free space on the outer layers be filled with GND after routing (`pours`)? (Without an answer: fill it if GND is a plane, and say so.)
 - Which nets carry high current? KouRoute does not calculate current. Widths have to come from the person, and large currents need zones or wide tracks made in KiCad first.
 - Are there fast signals or differential pairs (USB, camera, RF)? KouRoute does not match lengths. They should be drawn by hand first and kept with `--keep-tracks`.
-- Are there large pads for heat or ground, such as the one under a QFN? KouRoute adds no vias for heat or current. Such a pad may end up joined by one thin track, and the DRC does not object. `via_in_pad` allows vias in pads (the board house must fill and cap them), but does not make sure that a large pad gets any. The person can put vias there in KiCad first and keep them with `--keep-tracks`, or add them afterwards.
+- Are there large pads for heat or ground, such as the one under a QFN? KouRoute adds no vias for heat or current unless the settings ask for them. Such a pad may end up joined by one thin track, and the DRC does not object. If its net has a plane, `pad_vias` puts a pattern of vias into it; ask first, because open holes can draw solder away and filled ones cost more. (Without an answer: leave them out, and say so.) For other nets, the person can put vias there in KiCad first and keep them with `--keep-tracks`, or add them afterwards.
 - If tracks are already drawn: keep them (`--keep-tracks`) or route them again?
 
 ## 3b. Only if the person asked you to place parts
@@ -80,7 +87,7 @@ Ask only what the person has not told you and the board does not show:
 - Which parts may move (`parts`), and which must stay (`stay`, or locked in KiCad)?
 - Which small parts belong next to another part (`near`)? Look at the schematic or the net names for gate resistors, bootstrap capacitors, feedback dividers, crystal load capacitors, sense resistors and terminations, propose a list, and let the person confirm it. KouRoute cannot tell what a part is for.
 - If large parts may move: which circuits belong together, where does the high current flow, what has to stay apart? Write that as `near`, `short` and `apart`, show the list to the person and let them confirm it. `examples/kouesc_hard/kouesc_hard_all.json` is an example.
-- Which nets need wide copper (`wide`), from which parts to which, and how wide? KouRoute does not calculate the width: it has to come from the person. `place` prints how wide each strip became. Report every strip that is narrower than asked.
+- Which nets need wide copper (`wide`), from which parts to which, and how wide? KouRoute does not calculate the width: it has to come from the person. `place` prints how wide each strip became. Report every strip that is narrower than asked. If the parts to join are on different sides, such as a current-sense resistor under a FET, use `"side": "both"` and report the number of vias that `route` prints.
 - Is the board symmetric on purpose (`mirror`)?
 - If tracks are already drawn: may they be dropped (`--drop-tracks`)? They do not fit any more once parts move.
 
@@ -117,6 +124,7 @@ If the person said to decide yourself, or does not answer, choose, and list ever
 **3. Give the parts with a set place their place**, with `at`: connectors, mounting holes, pads for wires, antennas, buttons. `x` and `y` are the middle of the part on the board (the numbers that `parts` shows), in KiCad's coordinates, where y goes down. `angle` is 0, 90, 180 or 270, counterclockwise as in KiCad.
 
 - Put mounting holes in the corners first, or in the corners that a long connector leaves free. Give each a square in `keepouts` (one entry for side `F`, one for `B`) as large as the head of the screw or the nut, and set `npth_clearance_mm` so that no track runs under the head.
+- Alignment marks (fiducials) need no `at`: KouRoute puts them near the corners by itself. If the person wants them on the frame around the boards, set `"marks": "stay"`.
 - Then put connectors on the edges, with their opening to the outside. Find the opening from the footprint: the pads of a side-entry connector are on the inner side. If the footprint is only a row of pads, choose the angle that gives the shortest connections, and put it in the report as something to check.
 - A part without a courtyard is taken as its pads plus 0.1 mm. If its body is larger, keep room for it yourself.
 - Spread connectors so that each is near the chip it serves, and no net has to cross the whole board.
@@ -146,7 +154,7 @@ The settings go into the file that step 4 describes, `BOARD.kouroute.json`; `pla
 
 **6. Judge the picture yourself.** Convert `BOARD_placed.svg` to PNG (for example `rsvg-convert -w 1600 -b white IN.svg -o OUT.png`) and look at it; every part has its reference on it. Are the connectors at the right edges and the right way round? Is each circuit together? Is there a crowded corner next to an empty one? Change `at` or the wishes and place again, from the original board and into a new file, until you would show it to a colleague. Try `--seeds 12` if the trial routing still has many contested cells.
 
-**7. Go on with steps 4 and 5** with the placed board as `BOARD`, the same settings file, and `-o BOARD_routed.kicad_pcb`. KouRoute puts no vias into the large pad under a chip; do not add them yourself, but name such pads in the report. If connections stay open, do not only raise the limits: go back, look at where it is crowded, and place again. After three placements without success, stop and tell the person what is in the way (too small, too few layers, connectors in the way).
+**7. Go on with steps 4 and 5** with the placed board as `BOARD`, the same settings file, and `-o BOARD_routed.kicad_pcb`. Without `pad_vias`, KouRoute puts no vias into the large pad under a chip; do not add them unasked, but name such pads in the report. If connections stay open, do not only raise the limits: go back, look at where it is crowded, and place again. After three placements without success, stop and tell the person what is in the way (too small, too few layers, connectors in the way).
 
 **8. In the report**, add the two pictures (placed and routed), where you put each connector and hole and why, which circuits you kept together, and every choice you made without asking. Say plainly that KouRoute does not know about noise, heat, the size of current loops or whether a plug can be reached, and that a person has to check this before ordering.
 
@@ -196,7 +204,7 @@ PY
 
 If connections are open, try these in order, each into a new output file:
 
-1. Give wide nets a smaller `retry_width`, if the person agrees to thinner tracks near narrow pins.
+1. Near pins that are too narrow, KouRoute already makes wide tracks thinner by itself (`neck_mm`). If that is not enough, give wide nets a smaller `retry_width`, if the person agrees to thinner tracks near narrow pins.
 2. Raise `router.iterations`, `router.time_limit_s` and `cycles`.
 3. Tell the person where it is crowded (the positions are under `unconnected_items` in the report). Moving parts there, or adding layers, helps most. That is their decision.
 
@@ -211,5 +219,6 @@ Tell the person:
 - the settings you chose, why, and what you assumed without an answer
 - if you placed everything: what 3c.8 lists
 - if you placed some parts (3b): which ones, the picture, and that noise, heat and current loops were not considered
+- the nets after "thinner than asked for a short way at narrow pins", if that line was printed: the person has to judge whether the thin piece carries the current
 - large pads for heat or ground that have no vias
 - what to check in KiCad: run the DRC again, look at the width of power and high-current tracks, at large pads and at fast signals, and look over every layer before ordering

@@ -19,11 +19,13 @@ DEFAULTS = {
     "hole_clearance_mm": None,
     "hole_to_hole_mm": None,
     "npth_clearance_mm": None,   # copper to unplated holes; None = the larger of clearance and hole clearance
+    "neck_mm": 1.0,              # a pin too narrow for its track: this far from the pad, use the smallest width of the board; 0 = never
     "via_in_pad": False,         # True needs filled and capped vias at the board house
+    "pad_vias": [],              # vias inside large pads of plane nets: [{"nets": "GND", "min_size": 2.0, "pitch": 1.2}]
     "vias_through_fixed_zones": True,
     "router": {
-        "iterations": 150, "time_limit_s": 600,
-        "pf_start": 0.5, "pf_mul": 1.5, "pf_max": 2000, "history": 0.3, "via_cost": 10,
+        "iterations": 150, "time_limit_s": 1800, "patience": 60,
+        "pf_start": 0.5, "pf_mul": 1.5, "pf_max": 2000, "history": 1.0, "via_cost": 10,
         "max_expand": 6000000, "greedy": False, "reroute_all": False,
     },
     "cycles": 8,                 # route -> import -> DRC -> remove violations -> route what is left
@@ -33,6 +35,7 @@ DEFAULTS = {
         "large": [],             # larger parts to place too, such as ["U*", "Q*", "L*"]; best leave connectors and holes to people
         "at": [],                # [{"part": "J1", "x": 10, "y": 3, "angle": 90}]: put this part there first, with its middle on x, y
         "stay": [],              # references that stay where they are all the same
+        "marks": "corners",      # alignment marks (fiducials): "corners" puts them near the corners first; "stay" leaves them, on the board or beside it
         "gap_mm": 0.2,           # smallest distance between two courtyards
         "ic_gap_mm": 0.6,        # the same next to ICs and connectors (5 pads or more), so that a via fits between
         "good_gap_mm": 0.5,      # the distance to aim for
@@ -53,6 +56,7 @@ DEFAULTS = {
 AT_KEYS, WIDE_KEYS = {"part", "x", "y", "angle"}, {"nets", "parts", "width", "side", "clearance"}
 NEAR_KEYS, APART_KEYS, SHORT_KEYS, KEEPOUT_KEYS = {"part", "to", "mm", "nets", "weight"}, {"part", "from", "mm"}, {"nets", "weight"}, {"side", "box"}
 RULE_KEYS = {"nets", "width", "retry_width", "clearance", "via", "drill"}
+PAD_VIA_KEYS = {"nets", "min_size", "pitch", "via", "drill"}
 POUR_KEYS = {"net", "layers", "clearance", "min_width", "priority", "pads"}
 
 
@@ -130,11 +134,12 @@ def _validate(cfg):
                 raise ConfigError(f"{key} must be true or false")
     _number(cfg["cycles"], "cycles", integer=True, positive=True)
     _number(cfg["grid_mm"], "grid_mm", positive=True)
-    for key in ("margin_mm", "ripup_mm"):
+    for key in ("margin_mm", "ripup_mm", "neck_mm"):
         _number(cfg[key], key)
     for key in ("edge_clearance_mm", "hole_clearance_mm", "hole_to_hole_mm", "npth_clearance_mm"):
         if cfg[key] is not None:
             _number(cfg[key], key)
+    _number(router["patience"], "router.patience", integer=True)
     for key in ("iterations", "max_expand"):
         _number(router[key], "router." + key, integer=True, positive=True)
     for key in ("time_limit_s", "pf_start", "pf_mul", "pf_max", "history", "via_cost"):
@@ -155,12 +160,14 @@ def _validate(cfg):
         _number(cost, "layer_cost", positive=True)
         if cost < 1:
             raise ConfigError("layer_cost must be at least 1")
-    for key, allowed in (("net_rules", RULE_KEYS), ("pours", POUR_KEYS)):
+    for key, allowed in (("net_rules", RULE_KEYS), ("pad_vias", PAD_VIA_KEYS), ("pours", POUR_KEYS)):
         if not isinstance(cfg[key], list):
             raise ConfigError(f"{key} must be an array")
         for entry in cfg[key]:
             _check(entry, allowed, key)
-            if key == "net_rules":
+            if key == "pad_vias":
+                _names(entry.get("nets", "*"), "pad_vias.nets", single=True)
+            elif key == "net_rules":
                 _names(entry.get("nets"), "net_rules.nets", single=True)
             else:
                 _names([entry.get("net")], "pours.net")
@@ -184,6 +191,8 @@ def _validate_place(options):
         _number(options[key], "place." + key)
     if options["center"] is not None:
         coordinates(options["center"], 2)
+    if options["marks"] not in ("corners", "stay"):
+        raise ConfigError("place.marks must be corners or stay")
     if options["mirror"] not in ("", "x", "y", "xy"):
         raise ConfigError('place.mirror must be "", "x", "y" or "xy"')
     for key in ("near", "keepouts", "at", "apart", "short", "wide"):
@@ -224,8 +233,8 @@ def _validate_place(options):
         _number(rule.get("width"), "place.wide.width", positive=True)
         if "clearance" in rule:
             _number(rule["clearance"], "place.wide.clearance")
-        if rule.get("side", "F") not in ("F", "B"):
-            raise ConfigError("place.wide.side must be F or B")
+        if rule.get("side", "F") not in ("F", "B", "both"):
+            raise ConfigError("place.wide.side must be F, B or both")
     for entry in options["keepouts"]:
         _check(entry, KEEPOUT_KEYS, "place.keepouts")
         if entry.get("side") not in ("F", "B"):

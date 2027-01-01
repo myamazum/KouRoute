@@ -32,11 +32,17 @@ python -m kouroute place "$B.kicad_pcb" -c "$B.json" -o out/placed.kicad_pcb --s
 ## 内蔵ルータによる配線、DRC、描画
 
 ```sh
+python -m kouroute demo out/demo
 A=examples/demo_2layer
 python -m kouroute route "$A.kicad_pcb" -c "$A.json" -o out/routed.kicad_pcb
 python -m kouroute drc out/routed.kicad_pcb -o out/check.json
 python -m kouroute render out/routed.kicad_pcb out/layers.svg --title "Demo"
 ```
+
+- `demo` は新しいディレクトリに見本をコピーして配線します。2層基板には `--layers 2` を指定します。
+- 0.7.0の内蔵ルータは細いピンの近くで配線幅を狭める場合があります。`_result.json` の `necks` と `net_stats` を確認してください。幅を狭めたくない場合は `neck_mm` を0にし、`retry_width` も確認します。
+- `--reroute-net` は指定ネットのみに配線を限定し、太い銅箔のゾーンやパッド内ビアの追加、ゾーン間をつなぐビアの追加、サーマルスポークの修復を行いません。
+- `--keep-tracks` で配線済みの基板を再処理するときは、既設ゾーンと重なる `pours` の指定を外してください。ゾーンを重ねると `zones_intersect` が `other_errors` に計上されます。
 
 - `route` は既定で作業コピーの既設配線とビアをすべて取り除きます。全部残すには `--keep-tracks`、指定ネットの未ロック部分だけを引き直すには `--reroute-net NAME`（完全一致、複数指定可）を使います。両者は併用できません。`--work` は作業先、`-v` は詳細表示です。`place` と `route` は `--no-render` でSVGを省略できます。
 - `route` の終了コードは未接続と配線エラーがともに0件なら0、残っていれば1です。`_result.json` の `other_errors`、`warnings`、ネット別集計 `net_stats` も確認します。

@@ -2,7 +2,7 @@
 
 [日本語](README.md) · [Command reference](docs/commands.en.md) · [Development and tests](docs/development.en.md) · [Credits and licenses](THIRD_PARTY.md)
 
-Mitsuhiro Yamazumi develops the `dev/all` fork based on [KouRoute 0.5.0 by Kouhei](https://github.com/kouhei1970/KouRoute/tree/0f6d66d97a04c49f566d581065cfb7c800f243ad). Use **KiCadRoutingTools (KRT)** to route a placed board. KouRoute checks each candidate against the original project rules and the limits you specify. On an already routed board, you can retain existing copper and reroute selected sections.
+Mitsuhiro Yamazumi develops the `dev/all` fork based on [KouRoute 0.7.0 by Kouhei](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902). Use **KiCadRoutingTools (KRT)** to route a placed board. KouRoute checks each candidate against the original project rules and the limits you specify. On an already routed board, you can retain existing copper and reroute selected sections.
 
 For example, you can keep a motor trace fixed, set a minimum separation from a sensor signal, then check whether adjacent ground copper covers the full signal width. These geometry checks complement KiCad's design rule check (DRC). Noise, impedance and current capacity require separate evaluation.
 
