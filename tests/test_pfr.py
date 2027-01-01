@@ -56,5 +56,40 @@ def main():
     print("ok: %s" % last)
 
 
+def test_neck():
+    """A 0.3 mm track cannot leave a pin between two others: it needs a neck there, and only there."""
+    wide = 0.2                                      # reach of a 0.3 mm track with 0.1 mm clearance
+    padnet = np.zeros((1, NY, NX), "<i2")
+    padnet[0, :, 0:20] = -1                         # neighbours left and right of a slot three cells wide
+    padnet[0, 39:42, 5:20] = 0
+    with tempfile.TemporaryDirectory() as d:
+        padnet.tofile(d + "/padnet.bin")
+        np.zeros((1, NY, NX), "<i2").tofile(d + "/vpad.bin")
+        np.ones((NY, NX), np.uint8).tofile(d + "/vblock.bin")
+        np.zeros((NY, NX), np.uint8).tofile(d + "/planes.bin")
+        with open(d + "/nets.txt", "w") as f:
+            f.write("KOUROUTE 2\n%d %d 1 %g 0 %g 0.3 0.5 1\n1\nNET 1 0 %g 0.3 %g 2\nT 1 0 40 10\nT 1 0 40 100\n" % (NX, NY, G, RQT, wide, RQT))
+
+        def run(*opt):
+            p = subprocess.run([os.path.join(ROOT, "pfr"), d, d + "/out.txt"] + list(opt), stderr=subprocess.PIPE, universal_newlines=True)
+            assert p.returncode == 0, p.stderr
+            with open(d + "/out.txt") as f:
+                return p.stderr.strip().splitlines(), [ln.split() for ln in f if ln[:2] in ("P ", "N ")]
+        log, lines = run()
+        assert "failed 1" in log[-1] and len(log) == 1, "what cannot be routed must not be tried again and again"
+        log, lines = run("--neck", "1")
+        assert "conflict_cells 0 nets_in_conflict 0 failed 0" in log[-1], log[-1]
+        assert {ln[0] for ln in lines} == {"P", "N"}
+        for ln in lines:
+            i = [int(x) for x in ln[3::3]]
+            if ln[0] == "N":
+                assert min(i) == 10 and max(i) <= 10 + 1 / G, "the neck is too long"
+            else:
+                assert min(i) >= 20 and max(i) == 100, "a wide track in the slot"
+        assert not run("--neck", "0.2")[1], "a neck that is too short leads nowhere"
+    print("ok: neck at a narrow pin")
+
+
 if __name__ == "__main__":
+    test_neck()
     sys.exit(main())

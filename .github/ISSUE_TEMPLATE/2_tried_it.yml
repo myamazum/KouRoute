@@ -1,0 +1,39 @@
+name: 使ってみた / I tried it
+description: うまくいった、途中まで動いた、使いにくかった / It worked, it half worked, it was hard to use
+title: "[使ってみた / Tried it] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        一言だけでも助かります。日本語でも英語でもかまいません。ここに書いたものは、だれでも読めます。
+        One line is enough, in Japanese or English. Everything here is public.
+  - type: textarea
+    id: what
+    attributes:
+      label: 使ってみてどうでしたか / How did it go?
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: パソコンとKiCadの版 / Computer and KiCad version
+      placeholder: macOS 27, KiCad 10.0.9
+  - type: input
+    id: board
+    attributes:
+      label: 基板 / Board
+      description: 大きさ、層の数、残った未接続の数など / Size, layers, connections left open
+      placeholder: 50×40 mm, 4 layers, 120 nets, 0 open
+  - type: textarea
+    id: picture
+    attributes:
+      label: 図や写真 / Pictures
+      description: 公開してよいものだけ / Only what you may share
+  - type: dropdown
+    id: share
+    attributes:
+      label: READMEで紹介してもよいですか / May we show this in the README?
+      options:
+        - はい / Yes
+        - いいえ / No
+        - 先に相談したい / Ask me first
