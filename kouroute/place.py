@@ -22,7 +22,7 @@ import numpy as np
 
 from . import __version__
 from . import geometry as G
-from . import wide
+from . import padvias, wide
 from .board import Board
 from .config import matches
 from .export_grid import WIDE, Grid, export, split_layers
@@ -33,6 +33,7 @@ GRID, COARSE, ROUNDS = 0.05, 0.1, 8                 # mm: masks for kpl, trial r
 FEW = 4                                             # from this many large parts on, they are placed first
 TRIES = 4                                           # so often, and the best one is kept
 MANY_NETS, MANY_PADS = 4, 5                         # ICs and connectors: parts with this many nets or pads get room in front of them
+MARK_EDGE = 4.0                                     # mm: alignment marks to the board edge; assembly machines hold the board there
 QUIET = threading.Lock()
 
 
@@ -87,7 +88,10 @@ def movable(p, o):
     small, large = [matches(p.name, o[k]) or matches(p.ref, o[k]) for k in ("parts", "large")]
     if len(p.pads) != 2 or any(q.drill for q in p.pads):
         small = False
+    small = small or is_mark(p) and ident(p) in o.get("_left", ())
     if not (small or large) or matches(p.ref, o["stay"]) or p.node.flag("locked"):
+        return ""
+    if is_mark(p) and (o["marks"] == "stay" or ident(p) in o.get("_set", ())):
         return ""
     if abs(p.a - 90 * round(p.a / 90)) > 0.01:
         return "stands at an odd angle"
@@ -95,6 +99,75 @@ def movable(p, o):
         return "has a zone of its own"
     p.rot = int(round(p.a / 90)) % 4
     return "small" if small else "large"
+
+
+def ident(p):
+    """Tells parts apart that share a reference, as alignment marks often do"""
+    return next((p.node.val(k) for k in ("uuid", "tstamp") if p.node.get(k) is not None), p.ref)
+
+
+def is_mark(p):
+    """An alignment mark (fiducial) for the whole board: a bare spot of copper without a net that the assembly machine looks for"""
+    kinds = {c.val("property") for c in p.node.all("pad") if c.get("property") is not None}
+    if "pad_prop_fiducial_loc" in kinds or any(q.net or q.drill for q in p.pads) or not p.pads:
+        return False                                # local marks belong to one IC
+    return "pad_prop_fiducial_glob" in kinds or "fiducial" in p.name.lower() or re.match(r"FID\d", p.ref) is not None
+
+
+def set_marks(b, o, path):
+    """Alignment marks stand near the corners, far from each other, before anything else is placed: no net pulls them anywhere.
+    Three marks take three corners, two take a diagonal.  Marks that are locked, named in "at" or "stay", or already on the
+    board and not to be placed keep their place.  -> marks set, marks for which there was no room"""
+    everything, at = parts(b), {r["part"] for r in o["at"]}
+    marks = [p for p in everything if is_mark(p) and p.ref not in at and not p.node.flag("locked") and not matches(p.ref, o["stay"])
+             and (movable(p, o) in ("small", "large") or beside(b, p))]
+    o["_set"], o["_left"] = {ident(p) for p in everything if is_mark(p) and p.ref in at}, set()
+    if o["marks"] == "stay" or not marks:
+        return [], []
+    gr, cx, cy, signs = frame(b, everything, o)
+    rest = [p for p in everything if all(p is not m for m in marks) and movable(p, o) not in ("small", "large") and not beside(b, p)]
+    _, hard, soft = masks(b, o, gr, rest, signs, cx, cy)
+    chosen, poses, left = [], [], []
+    for side in (0, 1):
+        mine = sorted((p for p in marks if p.side == side), key=lambda p: (p.ref, p.mid[1], p.mid[0]))
+        if not mine:
+            continue
+        r = max(max(p.box) for p in mine) / 2
+        spots = [corner_spot(gr, hard[side], soft[side], r, i, j) for j in (0, 1) for i in (0, 1)]      # reading order
+        free = [k for k in range(4) if spots[k]]
+        if len(mine) == 2 and any(spots[a] and spots[b] for a, b in ((0, 3), (1, 2))):
+            free = min(((a, b) for a, b in ((0, 3), (1, 2)) if spots[a] and spots[b]), key=lambda v: spots[v[0]][0] + spots[v[1]][0])
+        else:
+            free = sorted(sorted(free, key=lambda k: spots[k][0])[:len(mine)])
+        for p, k in zip(mine, free):
+            chosen.append(p)
+            poses.append((spots[k][1], spots[k][2], 0))
+        left += mine[len(free):]
+    write(b, chosen, poses, path)
+    o["_set"], o["_left"] = o["_set"] | {ident(p) for p in chosen}, {ident(p) for p in left}
+    return [(p.ref, x, y) for p, (x, y, _) in zip(chosen, poses)], [p.ref for p in left]
+
+
+def corner_spot(gr, hard, soft, r, i, j):
+    """The free place nearest to a corner of the board (i: right, j: bottom) for a mark that needs r around its middle.
+    -> how far it is from the wished place, x, y; None if that quarter of the board has no room"""
+    w, h = gr.nx * gr.g, gr.ny * gr.g
+    k, edge = int(math.ceil(r / gr.g)), max(min(MARK_EDGE, w / 4, h / 4), r)
+    px, py = gr.x0 + (np.arange(gr.nx) + 0.5) * gr.g, gr.y0 + (np.arange(gr.ny) + 0.5) * gr.g
+    tx, ty = gr.x0 + (w - edge if i else edge), gr.y0 + (h - edge if j else edge)
+    okx = (px >= gr.x0 + w / 2) & (px <= tx + gr.g) if i else (px < gr.x0 + w / 2) & (px >= tx - gr.g)
+    oky = (py >= gr.y0 + h / 2) & (py <= ty + gr.g) if j else (py < gr.y0 + h / 2) & (py >= ty - gr.g)
+    away = np.hypot(px[None, :] - tx, py[:, None] - ty)
+    for blocked in (hard | soft, hard):             # better not right in front of the pins of a connector
+        s = np.pad(blocked, k + 1, constant_values=True).cumsum(0, dtype=np.int32).cumsum(1, dtype=np.int32)
+        n = 2 * k + 1
+        full = s[n:, n:] - s[:-n, n:] - s[n:, :-n] + s[:-n, :-n]        # blocked cells in the square around each cell
+        good = (full[:gr.ny, :gr.nx] == 0) & okx[None, :] & oky[:, None]
+        if good.any():
+            a = np.where(good, away, np.inf)
+            v, u = np.unravel_index(int(a.argmin()), a.shape)
+            return float(a[v, u]), round(float(px[u]), 3), round(float(py[v]), 3)
+    return None
 
 
 def put(b, o, path):
@@ -191,22 +264,13 @@ def problem(b, cfg, work):
     for p in rest:
         if why[id(p)]:
             print("    %s stays: it %s" % (p.ref or p.name, why[id(p)]))
-    lost = [p.ref or p.name for p in rest if beside(b, p)]
+    lost = [p.ref or p.name for p in rest if beside(b, p) and not (o["marks"] == "stay" and is_mark(p))]
     if lost:
         sys.exit("these parts stand beside the board, and nothing says where they go: %s\n"
                  'Give each a place with "at", or name it under "parts" or "large" so that it is placed.' % ", ".join(lost))
     if not mov:
         sys.exit('no part to place: "parts" in the "place" settings names footprints or references, such as ["*_0402*", "R*"]')
-    xs, ys = zip(*[q for poly in b.outlines for q in poly])
-    gr = Grid(min(xs), min(ys), max(xs), max(ys), GRID)
-    holes = [q for q in b.pads if q.npth] or [q for p in everything if "MountingHole" in p.name for q in p.pads]
-    if o["center"]:
-        cx, cy = o["center"]
-    elif holes:
-        cx, cy = sum(q.x for q in holes) / len(holes), sum(q.y for q in holes) / len(holes)
-    else:
-        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-    signs = [(1, 1)] + [(-1, 1)] * ("x" in o["mirror"]) + [(1, -1)] * ("y" in o["mirror"]) + [(-1, -1)] * (o["mirror"] == "xy")
+    gr, cx, cy, signs = frame(b, everything, o)
     layers, planes = split_layers(b, cfg)
     outside, hard, soft = masks(b, o, gr, rest, signs, cx, cy)
     ground = grounds(planes)
@@ -244,7 +308,7 @@ def problem(b, cfg, work):
         strips, boxes = [], []
         for r in o["wide"]:
             for n, members in wide.nodes(everything, r, set(joined) | set(nets)).items():
-                if len(members) <= 8:
+                if len(members) <= 8 and r.get("side") != "both":       # kpl knows strips on one side only
                     strips.append("%g %d %d %s" % (r["width"], r.get("side", "F") == "B", len(members), " ".join(str(index[id(middle(ps))]) for _, ps in members)))
         for p in everything if strips else []:
             for q in p.pads if id(p) not in order else []:
@@ -278,6 +342,20 @@ def problem(b, cfg, work):
             f.write(a.astype(np.uint8).tobytes())
     return mov, dict(moving=len(mov), large=len(large), first=first and sum(why[id(mov[g[0][0]])] == "large" for g in groups), staying=len(rest), groups=len(groups), mirrored=sum(len(g) > 1 for g in groups),
                      supplies=[n for n, k in zip(nets, kind) if k == 1])
+
+
+def frame(b, everything, o):
+    """-> the grid over the board, and the mirror axes"""
+    xs, ys = zip(*[q for poly in b.outlines for q in poly])
+    gr = Grid(min(xs), min(ys), max(xs), max(ys), GRID)
+    holes = [q for q in b.pads if q.npth] or [q for p in everything if "MountingHole" in p.name for q in p.pads]
+    if o["center"]:
+        cx, cy = o["center"]
+    elif holes:
+        cx, cy = sum(q.x for q in holes) / len(holes), sum(q.y for q in holes) / len(holes)
+    else:
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    return gr, cx, cy, [(1, 1)] + [(-1, 1)] * ("x" in o["mirror"]) + [(1, -1)] * ("y" in o["mirror"]) + [(-1, -1)] * (o["mirror"] == "xy")
 
 
 def middle(pads):
@@ -509,7 +587,7 @@ def add_wide(path, cfg):
     found = wide.strips(b, parts(b), cfg)
     wide.draw(b, found)
     b.save(path)
-    return [{k: v for k, v in s.items() if k != "outline"} for s in found]
+    return [{k: v for k, v in s.items() if k != "shapes"} for s in found]
 
 
 def trial(pfr, path, cfg, work):
@@ -521,6 +599,7 @@ def trial(pfr, path, cfg, work):
         for z in b.zones:                           # the planes are not filled yet; the outline is close enough here
             if not z.rule:
                 z.fills = {lay: list(z.outline if z.name == WIDE else b.outlines) for lay in z.layers}
+        padvias.stitch(b, cfg)
         if not export(b, work, cfg)["nets"]:
             return dict(contested=0, blocked=0)
     p = subprocess.run([str(v) for v in (pfr, work, os.path.join(work, "routes.txt"), "--iters", ROUNDS, "--time", 90, "--pf", r["pf_start"],
@@ -575,6 +654,15 @@ def cmd_place(a, cfg):
         copy_rules(src, first)
         b = Board(first)
         print("parts put where the settings say: %d" % len(cfg["place"]["at"]))
+    first = os.path.join(work, "marks.kicad_pcb")
+    os.makedirs(work, exist_ok=True)
+    marks, left = set_marks(b, cfg["place"], first)
+    if marks:
+        copy_rules(src, first)
+        b = Board(first)
+        print("alignment marks near the corners: " + ", ".join("%s (%.2f, %.2f)" % (r or "?", x, y) for r, x, y in marks))
+    if left:
+        print("    no free corner for the alignment marks %s; they are placed like other parts" % ", ".join(left))
     mov, info = problem(b, cfg, work)
     placed_at = {r["part"] for r in cfg["place"]["at"]}
     heap = bool(placed_at) or any(beside(b, p) for p in mov)         # then there is no old placement to compare with
@@ -621,18 +709,15 @@ def cmd_place(a, cfg):
                        seconds=round(time.time() - t0, 1)), f, indent=1, ensure_ascii=False)
     if not a.no_render:
         old, new = Board(start), Board(out)
-        render_placement(b, None if heap else parts(b), parts(new), [p.ref in placed_at or any(p.node is m.node for m in mov) for p in parts(b)], stem + ".svg", [[z for z in v.zones if z.name == WIDE] for v in (old, new)])
+        render_placement(b, None if heap else parts(b), parts(new), [p.ref in placed_at or ident(p) in cfg["place"]["_set"] or any(p.node is m.node for m in mov) for p in parts(b)], stem + ".svg", [[z for z in v.zones if z.name == WIDE] for v in (old, new)])
     print("\n%s\n  seed %d, %.0f s.  Look at %s, then run kouroute route." % (out, best["seed"], time.time() - t0, os.path.basename(stem) + ".svg"))
     far = too_far(parts(Board(out)), grounds(split_layers(b, cfg)[1]), cfg["place"])
     for d, goal, ref, other, net in far[:8]:
         print("  %s is %.1f mm from %s on %s; the goal was %g mm" % (ref, d, other, net, goal))
     if len(far) > 8:
         print("  and %d more parts are too far from their partner" % (len(far) - 8))
-    for s in test["strips"]:
-        if not s["joined"]:
-            print("  no room for wide copper on %s; it is left to the router" % s["net"])
-        elif s["width"] < s["asked"] - 0.05:
-            print("  the wide copper on %s narrows to %.1f mm; the goal was %g mm" % (s["net"], s["width"], s["asked"]))
+    for line in wide.lacking(test["strips"]):
+        print("  " + line)
     if tests[0] and (test["blocked"], test["contested"]) > (tests[0]["blocked"], tests[0]["contested"]):
         print("  note: the placement you had looks easier to route than this one")
     if overlaps:

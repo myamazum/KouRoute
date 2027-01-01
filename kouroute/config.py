@@ -18,11 +18,13 @@ DEFAULTS = {
     "hole_clearance_mm": None,
     "hole_to_hole_mm": None,
     "npth_clearance_mm": None,   # copper to unplated holes; None = the larger of clearance and hole clearance
+    "neck_mm": 1.0,              # a pin too narrow for its track: this far from the pad, use the smallest width of the board; 0 = never
     "via_in_pad": False,         # True needs filled and capped vias at the board house
+    "pad_vias": [],              # vias inside large pads of plane nets: [{"nets": "GND", "min_size": 2.0, "pitch": 1.2}]
     "vias_through_fixed_zones": True,
     "router": {
-        "iterations": 150, "time_limit_s": 600,
-        "pf_start": 0.5, "pf_mul": 1.5, "pf_max": 2000, "history": 0.3, "via_cost": 10,
+        "iterations": 150, "time_limit_s": 1800, "patience": 60,
+        "pf_start": 0.5, "pf_mul": 1.5, "pf_max": 2000, "history": 1.0, "via_cost": 10,
         "max_expand": 6000000, "greedy": False, "reroute_all": False,
     },
     "cycles": 8,                 # route -> import -> DRC -> remove violations -> route what is left
@@ -32,6 +34,7 @@ DEFAULTS = {
         "large": [],             # larger parts to place too, such as ["U*", "Q*", "L*"]; best leave connectors and holes to people
         "at": [],                # [{"part": "J1", "x": 10, "y": 3, "angle": 90}]: put this part there first, with its middle on x, y
         "stay": [],              # references that stay where they are all the same
+        "marks": "corners",      # alignment marks (fiducials): "corners" puts them near the corners first; "stay" leaves them, on the board or beside it
         "gap_mm": 0.2,           # smallest distance between two courtyards
         "ic_gap_mm": 0.6,        # the same next to ICs and connectors (5 pads or more), so that a via fits between
         "good_gap_mm": 0.5,      # the distance to aim for
@@ -52,6 +55,7 @@ DEFAULTS = {
 AT_KEYS, WIDE_KEYS = {"part", "x", "y", "angle"}, {"nets", "parts", "width", "side", "clearance"}
 NEAR_KEYS, APART_KEYS, SHORT_KEYS, KEEPOUT_KEYS = {"part", "to", "mm", "nets", "weight"}, {"part", "from", "mm"}, {"nets", "weight"}, {"side", "box"}
 RULE_KEYS = {"nets", "width", "retry_width", "clearance", "via", "drill"}
+PAD_VIA_KEYS = {"nets", "min_size", "pitch", "via", "drill"}
 POUR_KEYS = {"net", "layers", "clearance", "min_width", "priority", "pads"}
 
 
@@ -95,6 +99,10 @@ def load(path=None):
         _check(r, RULE_KEYS, '"net_rules"')
         if "nets" not in r:
             raise ConfigError('every entry of "net_rules" needs "nets"')
+    for p in user.get("pad_vias", []):
+        _check(p, PAD_VIA_KEYS, '"pad_vias"')
+        if p.get("pitch", 1) <= 0:
+            raise ConfigError('"pitch" in "pad_vias" must be more than 0')
     for p in user.get("pours", []):
         _check(p, POUR_KEYS, '"pours"')
     place = user.get("place", {})
@@ -114,14 +122,16 @@ def load(path=None):
                 raise ConfigError('every entry of "%s" needs %s' % (name, ", ".join('"%s"' % k for k in sorted(keys))))
     for n in place.get("wide", []):
         _check(n, WIDE_KEYS, '"wide"')
-        if not {"nets", "parts", "width"} <= set(n) or n.get("side", "F") not in ("F", "B"):
-            raise ConfigError('every entry of "wide" needs "nets", "parts" and "width"; "side" is "F" or "B"')
+        if not {"nets", "parts", "width"} <= set(n) or n.get("side", "F") not in ("F", "B", "both"):
+            raise ConfigError('every entry of "wide" needs "nets", "parts" and "width"; "side" is "F", "B" or "both"')
     for k in place.get("keepouts", []):
         _check(k, KEEPOUT_KEYS, '"keepouts"')
         if k.get("side") not in ("F", "B") or len(k.get("box", [])) != 4:
             raise ConfigError('every entry of "keepouts" needs "side" ("F" or "B") and "box" ([x1, y1, x2, y2])')
     if place.get("mirror", "") not in ("", "x", "y", "xy"):
         raise ConfigError('"mirror" is "", "x", "y" or "xy"')
+    if place.get("marks", "corners") not in ("corners", "stay"):
+        raise ConfigError('"marks" is "corners" or "stay"')
     for k, v in user.items():
         if k in ("router", "place"):
             cfg[k].update({a: b for a, b in v.items() if not a.startswith("_")})
