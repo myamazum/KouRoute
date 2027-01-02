@@ -282,6 +282,8 @@ def main(argv=None):
     t = sub.add_parser("parts", help="list the parts: reference, value, footprint, side, size and place of the middle, nets")
     t.add_argument("board")
     t.add_argument("--pads", action="store_true", help="also every pad with its place and net")
+    t.add_argument("--json", action="store_true", help="list parts in JSON instead of text")
+    t.add_argument("--check", metavar="FILE", help="check exact pad pairs from a JSON file; output JSON")
     m = sub.add_parser("demo", help="try KouRoute: copy a demo board into a new folder and route it")
     m.add_argument("folder", nargs="?", default="kouroute-demo", help="new folder; default kouroute-demo")
     m.add_argument("--layers", type=int, choices=(2, 4), default=4, help="which demo board (default 4)")
@@ -303,6 +305,20 @@ def main(argv=None):
         if a.cmd == "parts":
             from .place import listing
             b = Board(a.board)
+            if a.json or a.check:
+                from .parts_report import report
+                from .jsonio import read_json
+                from pathlib import Path
+                try:
+                    checks = read_json(Path(a.check)) if a.check else {}
+                    if not isinstance(checks, dict):
+                        raise ValueError("expected a JSON object with optional pairs")
+                    result = report(b, a.pads, checks)
+                    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+                except (ValueError, OverflowError, OSError) as e:
+                    print(str(e), file=sys.stderr)
+                    return 2
+                return int(any(not r["passed"] for r in result["pairs"]))
             xs, ys = zip(*[v for o in b.outlines for v in o])
             print("board x %.2f to %.2f, y %.2f to %.2f mm (y goes down), copper %s" % (min(xs), max(xs), min(ys), max(ys), " ".join(b.copper)))
             print("\n".join(listing(b, a.pads)))

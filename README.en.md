@@ -314,23 +314,7 @@ python3 kouroute drc BOARD.kicad_pcb              # DRC only
 python3 kouroute render BOARD.kicad_pcb OUT.svg   # picture only
 ```
 
-## Placement review and movement proposals (optional)
-
-These commands evaluate a board without changing the existing `place` or `route` commands. They require Shapely 2.x with GEOS 3.10 or later.
-
-```sh
-python3 -m pip install 'shapely>=2,<3'
-python3 -m kouroute.placement examples/placement_review/signals.kicad_pcb -c examples/placement_review/placement.json
-python3 -m kouroute.relocate examples/placement_review/signals.kicad_pcb -c examples/placement_review/relocate.json --out-dir trial
-```
-
-- `placement` measures pad-to-pad distance, net span and half-perimeter wirelength (HPWL), courtyard gaps and board-edge gaps. It reports violations of specified limits as JSON. Exit status is 0 for pass, 1 for a violation, and 2 for an invalid or unsupported input.
-- `relocate` moves one explicitly selected component at a time. Candidates shorten the sum of specified pad distances without increasing any of them. It checks board edges, courtyards, pads, existing copper, drills and keepouts geometrically. Locked or grouped parts and parts attached to locked copper are excluded.
-- The previews preserve existing tracks and vias and are independent, not cumulative. See `trial/result.json` and `trial/preview/`. Rerouting, zone refill and KiCad DRC are required before use. No candidate is applied to the source or selected automatically. Exit 2 means failure; partial previews must not be adopted.
-
-The included example tested 48 positions for TP2, found 20 feasible improvements, and wrote three previews: pad distance from 14.0 mm to 12.0, 12.5 and 12.51 mm. These are not routed lengths or electromagnetic measurements. No side changes are proposed; missing courtyards prevent relocation.
-
-See [docs/placement-review.md](docs/placement-review.md) for settings and reproduction. Run `make -f tests/pr-placement-review.mk test`.
+Use `parts BOARD.kicad_pcb --json --pads` for a machine-readable part and pad listing, or `parts BOARD.kicad_pcb --check FILE.json` to check exact pad distances and mounting sides without moving parts. See [part listing and pad distances](docs/placement-review.md).
 
 ## Settings
 

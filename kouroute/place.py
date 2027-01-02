@@ -216,21 +216,33 @@ def clashes(b, refs):
     return out
 
 
+def part_value(p):
+    return next((t[2] for t in p.node.all("property") if t[1] == "Value"), "") or next((t[2] for t in p.node.all("fp_text") if t[1] == "value"), "")
+
+
+def listed_parts(b):
+    return sorted(parts(b), key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.ref)])
+
+
+def single_pad_nets(b):
+    count = {}
+    for q in b.pads:
+        if q.net and not q.net.rsplit("/", 1)[-1].startswith("unconnected-"):
+            count[q.net] = count.get(q.net, 0) + 1
+    return sorted(n for n, k in count.items() if k == 1)
+
+
 def listing(b, pads=False):
     """Every part in one line, for choosing places and writing settings; with pads, the place and net of each pad too"""
     out = []
-    for p in sorted(parts(b), key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.ref)]):
-        value = next((t[2] for t in p.node.all("property") if t[1] == "Value"), "") or next((t[2] for t in p.node.all("fp_text") if t[1] == "value"), "")
+    for p in listed_parts(b):
+        value = part_value(p)
         nets = sorted({q.net for q in p.pads if q.net})
         out.append("%-6s %-16s %-36s %s %5.1f x %-5.1f at (%.2f, %.2f) %3g deg%s%s  %d pads%s: %s" % (
             p.ref, value, p.name, "FB"[p.side], *p.box, *p.mid, p.a % 360, " locked" * bool(p.node.flag("locked")), " BESIDE THE BOARD" * beside(b, p),
             len(p.pads), " (drilled)" * any(q.drill for q in p.pads),  " ".join(nets)))
         out += ["         pad %-4s (%.2f, %.2f) %s" % (n[1], q.x, q.y, q.net or "-") for n, q in zip(p.node.all("pad"), p.pads)] * pads
-    count = {}
-    for q in b.pads:
-        if q.net and not q.net.rsplit("/", 1)[-1].startswith("unconnected-"):
-            count[q.net] = count.get(q.net, 0) + 1
-    alone = sorted(n for n, k in count.items() if k == 1)
+    alone = single_pad_nets(b)
     return out + ["nets with only one pad, which lead nowhere: " + " ".join(alone)] * bool(alone)
 
 

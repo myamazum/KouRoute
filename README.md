@@ -314,23 +314,7 @@ python3 kouroute drc BOARD.kicad_pcb              # DRCだけ
 python3 kouroute render BOARD.kicad_pcb OUT.svg   # 図だけ
 ```
 
-## 部品配置の評価と移動候補（任意）
-
-この2つのコマンドは、既存の `place` や `route` を変更せずに基板を評価します。Shapely 2.x（GEOS 3.10以上）が必要です。
-
-```sh
-python3 -m pip install 'shapely>=2,<3'
-python3 -m kouroute.placement examples/placement_review/signals.kicad_pcb -c examples/placement_review/placement.json
-python3 -m kouroute.relocate examples/placement_review/signals.kicad_pcb -c examples/placement_review/relocate.json --out-dir trial
-```
-
-- `placement`: パッド中心間の距離、ネットのXY広がり・HPWL（外接矩形の半周長）、同じ面のcourtyard間隔、基板端との距離を計測し、指定値を満たさない箇所をJSONに出力します。終了コードは合格0、違反1、検査不能2です。
-- `relocate`: 指定部品だけを1個ずつ動かし、指定した端子の距離を一つも伸ばさず合計を短縮する案を探します。基板端、courtyard、パッド・配線・ビア・keepoutとの干渉を幾何学的に確認し、ロック・グループに属する部品やロック済み銅箔につながる部品を除外します。
-- 候補は独立した確認用の基板で、既存の配線・ビアを残します。`trial/result.json` と `trial/preview/` に出力します。採用した案は再配線・ゾーン再充填・KiCadのDRCが必要です。元の基板を変更せず、候補を自動採用しません。エラー時の終了コードは2で、部分的な確認用コピーは採用不可です。
-
-付属サンプルでは、TP2をTP1に近づける48位置を評価し、20位置が条件を満たしました。そのうち3案（14.0 mmから12.0、12.5、12.51 mm）を出力しました。端子間距離は配線長や電磁的な特性ではありません。フットプリントの面は変更せず、対応するcourtyardのない基板では移動候補を生成しません。
-
-より詳しい設定と再現手順: [docs/placement-review.md](docs/placement-review.md)。試験: `make -f tests/pr-placement-review.mk test`。
+部品一覧をJSONで取得するには `parts BOARD.kicad_pcb --json --pads` を使います。端子を完全指定して距離と実装面を検査するには `parts BOARD.kicad_pcb --check FILE.json` を使います。基板は変更しません。設定例は [部品一覧と端子間距離](docs/placement-review.md) を参照してください。
 
 ## 設定
 
