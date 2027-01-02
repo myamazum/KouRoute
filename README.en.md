@@ -521,7 +521,7 @@ For example:
   (constraint track_width (min 0.1mm)))
 ```
 
-KiCad remains responsible for evaluating rule expressions, units, constraint names and values. These checks do not apply custom rules during pathfinding. Boards without a custom rule file behave as before.
+This is a structural preflight, not a validator of KiCad rule semantics. Constraint names, values, units and condition expressions are not checked. KiCad 10.0.8 can return zero violations for rules with unknown constraints or attributes, so use KiCad’s custom rules editor to verify the rules independently. A notice is printed to stderr when a rule file has been checked. These checks do not apply custom rules during pathfinding. Boards without a custom rule file behave as before.
 
 On the 4-layer demo with this rule (KiCad 10.0.8), DRC reported zero errors. Adding an extra closing parenthesis failed with exit code 1 before KiCad was called. Run `make -f tests/pr-custom-rules-check.mk test`.
 

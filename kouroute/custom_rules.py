@@ -9,11 +9,14 @@ from .sexpr import Node, parse
 
 
 def validate(board):
-    """Check structure only; KiCad evaluates constraint values and conditions."""
+    """Return whether a file was structurally checked, not whether its rules are valid."""
     path = Path(board).with_suffix(".kicad_dru")
     if not path.exists():
-        return
-    text = path.read_text(encoding="utf-8-sig")
+        return False
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeError as exc:
+        raise BoardError(f"cannot read {path.name}: expected UTF-8 text") from exc
     # Comments outside quoted strings are not part of the expression.
     # A token scanner must consume every character; parse() alone ignores gaps.
     scanner = re.compile(r'#[^\n]*|\s+|[()]|"(?:[^"\\]|\\.)*"|[^\s()"#]+', re.S)
@@ -49,3 +52,4 @@ def validate(board):
                        or (field[0] != "constraint" and len(field) != 2)
                        for field in rule[2:])):
             raise BoardError(f"malformed or unsupported rule in {path.name}")
+    return True

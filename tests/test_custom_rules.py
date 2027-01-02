@@ -1,4 +1,6 @@
 """Check structural rule errors without invoking an external tool."""
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -49,6 +51,22 @@ class RulesTests(unittest.TestCase):
         ):
             with self.subTest(text=text), self.assertRaises(BoardError):
                 self.check(text)
+
+    def test_structure_only(self):
+        # A structural check is not a second KiCad rule evaluator.
+        self.assertFalse(custom_rules.validate(self.board))
+        for text in ('(version 1) (rule "x" (constraint not_a_real_constraint (min 1mm)))',
+                     '(version 1) (rule "x" (condition "A.NoSuchMember == 0") (constraint track_width (min 1mm)))'):
+            self.rules.write_text(text)
+            self.assertTrue(custom_rules.validate(self.board))
+            with patch.object(cli, "cmd_route", return_value=0), contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(cli.main(["route", str(self.board)]), 0)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("structure checked only", err.getvalue())
+        self.rules.write_bytes(b"\xff")
+        with self.assertRaisesRegex(BoardError, "UTF-8"):
+            custom_rules.validate(self.board)
 
     def test_cli_early_failure(self):
         self.rules.write_text("(version 1) (rule x)")

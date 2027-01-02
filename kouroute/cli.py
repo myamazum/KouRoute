@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, clean, config, custom_rules, drc, padvias, respoke
+from . import __version__, clean, config, drc, padvias, respoke
 from .board import Board, BoardError
 from .drc import KiCad
 from .export_grid import WIDE, export, split_layers
@@ -294,7 +294,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.cmd in ("route", "place", "drc"):
-            custom_rules.validate(a.board)
+            from . import custom_rules
+            if custom_rules.validate(a.board):
+                print("note: .kicad_dru structure checked only; verify constraint names and conditions "
+                      "in KiCad's custom rules editor", file=sys.stderr)
         if a.cmd == "route":
             return cmd_route(a)
         if a.cmd == "place":
