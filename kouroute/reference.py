@@ -97,6 +97,7 @@ def _reference(board, rule, errors):
         from .return_path import inspect
         inspection = inspect(ground, lines, rule.get("margin_mm", 0), widths_by_net=widths)
         errors.extend(inspection["violations"])
+        stats["reference_components"] = inspection["reference_components"]
         for n, detail in inspection["by_net"].items():
             by_net[n]["plane"] = detail
     return dict(stats, by_net=by_net, percent=100 * (1 - missed / length) if length else None)

@@ -60,7 +60,7 @@ def _near_edges(line, tree, margin):
 
 
 def inspect(reference_geometry, lines_by_net, margin_mm, *, widths_by_net=None):
-    """Check one filled component per net and isotropic clearance from its edges.
+    """Check a common filled component and isotropic clearance from its edges.
 
     Input lines are 2D trace centrelines on one signal layer in mm. The
     reference polygon(s) must already exclude holes. The margin includes
@@ -81,6 +81,7 @@ def inspect(reference_geometry, lines_by_net, margin_mm, *, widths_by_net=None):
     copper = s.STRtree(polygons)
     edges = None
     errors, by_net = [], {}
+    all_components = set()
     if not lines_by_net:
         errors.append("no signal nets for reference check")
     for net, lines in lines_by_net.items():
@@ -106,6 +107,7 @@ def inspect(reference_geometry, lines_by_net, margin_mm, *, widths_by_net=None):
                     if not run.length:
                         continue
                     components.add(i)
+                    all_components.add(i)
                     covered += run.length
                     gap = run.distance(patch.boundary)
                     nearest = minimum is None or gap < minimum
@@ -143,4 +145,7 @@ def inspect(reference_geometry, lines_by_net, margin_mm, *, widths_by_net=None):
                        "min_margin_mm": minimum, "closest_xy_mm": closest, "components": len(components)}
         if widths is not None:
             by_net[net]["limiting"] = limiting
-    return {"violations": errors, "by_net": by_net}
+    if len(all_components) > 1:
+        errors.append("requested signal nets span %d reference components, expected one common region"
+                      % len(all_components))
+    return {"violations": errors, "by_net": by_net, "reference_components": len(all_components)}
