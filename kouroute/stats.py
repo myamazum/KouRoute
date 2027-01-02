@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Mitsuhiro Yamazumi
+# SPDX-License-Identifier: MIT
 """Measurements of the tracks and vias in a board, including pre-existing copper."""
 import math
 from collections import defaultdict
@@ -18,5 +20,5 @@ def net_stats(board):
         traces = [t for t in items if not t.via]
         length = math.fsum(math.dist(a, b) for t in traces for a, b in zip(t.pts, t.pts[1:]))
         result[name] = dict(tracks=len(traces), vias=len(items) - len(traces),
-                            length_mm=length, min_width_mm=min((t.size for t in traces), default=None))
+                            total_trace_length_mm=length, length_mm=length, min_width_mm=min((t.size for t in traces), default=None))
     return result

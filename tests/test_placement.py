@@ -38,6 +38,14 @@ def board(*parts, version=20260206, extra=""):
 
 
 class PlacementTests(unittest.TestCase):
+    def test_courtyard_layer_aliases(self):
+        front = part("U1", 10, 10)
+        back = part("R2", 13, 15, side="B")
+        original = assess(board(front, back), {"courtyard_gap_mm": 0})
+        alias = assess(board(front.replace("F.CrtYd", "F.Courtyard"),
+                             back.replace("B.CrtYd", "B.Courtyard")), {"courtyard_gap_mm": 0})
+        self.assertEqual(original, alias)
+
     def test_rotated_pad_anchors_and_limits(self):
         for version in (20210925, 20260206, 20261217):
             chip = part("U1", 10, 10, pad(1, "A", x=-1), angle=90, use_transform=version >= 20260616)

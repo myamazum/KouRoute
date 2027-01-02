@@ -146,6 +146,12 @@ def cmd_route(a):
         add_planes(board, cfg)
         add_wide(board, cfg)
     work.mkdir(parents=True)
+    stage_libraries(src.parent, work)
+    if selected:
+        original = w("original.kicad_pcb")
+        shutil.copyfile(src, original)
+        copy_rules(src, original)
+        original_drc = drc.summary(kicad.check(original, w("original_drc.json")))
     start = w("start.kicad_pcb")
     board.save(start)
     copy_rules(src, start)
@@ -164,7 +170,7 @@ def cmd_route(a):
     def attempt(board, name, retry, keep, reserved=(), limit=(r["time_limit_s"], r["patience"])):
         """Route what is open, then take off what breaks a rule.  -> violations"""
         g = w(name + "_grid")
-        info = export(board, g, cfg, retry, reserved, only_nets=selected or None)
+        info = export(board, g, cfg, retry, reserved, only=selected or None)
         if info["nets"]:
             args = [pfr, g, w(name + "_routes.txt"), "--iters", r["iterations"], "--time", limit[0], "--patience", limit[1], "--pf", r["pf_start"],
                     "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
@@ -228,7 +234,7 @@ def cmd_route(a):
     with TemporaryDirectory(dir=work) as folder:
         root = Path(folder)
         target = root / out.name
-        stage_libraries(out.parent, root)
+        stage_libraries(src.parent, root)
         board.save(str(target))
         copy_rules(src, target)
         report = root / (out.stem + "_drc.json")
@@ -250,7 +256,8 @@ def cmd_route(a):
                  seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
         if selected:
             reroute.verify(board, selected, before)
-            s.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before))
+            s.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before),
+                     original_drc=original_drc)
         result = root / (out.stem + "_result.json")
         result.write_text(json.dumps(s, indent=1), encoding="utf-8")
         files = [target, report]
@@ -267,6 +274,10 @@ def cmd_route(a):
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
     if necks:
         print("  thinner than asked for a short way at narrow pins: " + ", ".join(necks))
+    if selected and s["other_errors"]:
+        print("  selected-net check failed: %d other DRC errors (original %d)"
+              % (s["other_errors"], s["original_drc"]["other_errors"]))
+        return 1
     return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1
 
 
@@ -346,6 +357,8 @@ def main(argv=None):
     t = sub.add_parser("parts", help="list the parts: reference, value, footprint, side, size and place of the middle, nets")
     t.add_argument("board")
     t.add_argument("--pads", action="store_true", help="also every pad with its place and net")
+    t.add_argument("--json", action="store_true", help="list parts in JSON instead of text")
+    t.add_argument("--check", metavar="FILE", help="check exact pad pairs from a JSON file; output JSON")
     m = sub.add_parser("demo", help="try KouRoute: copy a demo board into a new folder and route it")
     m.add_argument("folder", nargs="?", default="kouroute-demo", help="new folder; default kouroute-demo")
     m.add_argument("--layers", type=int, choices=(2, 4), default=4, help="which demo board (default 4)")
@@ -418,6 +431,11 @@ def main(argv=None):
     doctor.register(sub)
     a = ap.parse_args(argv)
     try:
+        if a.cmd in ("route", "place", "drc"):
+            from . import custom_rules
+            if custom_rules.validate(a.board):
+                print("note: .kicad_dru structure checked only; verify constraint names and conditions "
+                      "in KiCad's custom rules editor", file=sys.stderr)
         if a.cmd == "current-audit":
             try:
                 from .current.__main__ import audit, DEFAULT
@@ -469,6 +487,19 @@ def main(argv=None):
             b = Board(a.board)
             if not b.outlines:
                 raise BoardError("board has no closed outline")
+            if a.json or a.check:
+                from .parts_report import report
+                from .jsonio import read_json
+                try:
+                    checks = read_json(Path(a.check)) if a.check else {}
+                    if not isinstance(checks, dict):
+                        raise ValueError("expected a JSON object with optional pairs")
+                    result = report(b, a.pads, checks)
+                    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+                except (ValueError, OverflowError, OSError) as e:
+                    print(str(e), file=sys.stderr)
+                    return 2
+                return int(any(not r["passed"] for r in result["pairs"]))
             xs, ys = zip(*[v for o in b.outlines for v in o])
             print("board x %.2f to %.2f, y %.2f to %.2f mm (y goes down), copper %s" % (min(xs), max(xs), min(ys), max(ys), " ".join(b.copper)))
             print("\n".join(listing(b, a.pads)))

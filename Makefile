@@ -14,11 +14,13 @@ test: pfr kpl
 	$(PYTHON) tests/test_doctor.py
 	$(PYTHON) tests/test_output.py
 	$(PYTHON) tests/test_config.py
+	$(PYTHON) tests/test_custom_rules.py
 	$(PYTHON) tests/test_reroute.py
 	$(PYTHON) tests/test_board.py
 	$(PYTHON) tests/test_pfr.py
 	$(PYTHON) tests/test_stats.py
 	$(PYTHON) tests/test_place.py
+	$(PYTHON) tests/test_parts_report.py
 	$(PYTHON) tests/test_place_output.py
 	$(PYTHON) tests/test_spokes.py
 

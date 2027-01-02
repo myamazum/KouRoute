@@ -64,7 +64,7 @@ def _items(board):
         by_face = defaultdict(list)
         for obj in fp[1:]:
             if isinstance(obj, Node) and obj:
-                layer = board.names.get(obj.val("layer"), obj.val("layer"))
+                layer = (board.names.get(obj.val("layer"), obj.val("layer")) or "").replace("Courtyard", "CrtYd")
                 if layer in ("F.CrtYd", "B.CrtYd"):
                     by_face[layer[0]].append(obj)
         for face, shapes in by_face.items():

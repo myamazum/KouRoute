@@ -100,7 +100,7 @@ def _courtyards(board, footprints, rules, errors):
         drawings = defaultdict(list)
         for n in fp[1:]:
             if isinstance(n, Node) and n:
-                layer = board.names.get(n.val("layer"), n.val("layer"))
+                layer = (board.names.get(n.val("layer"), n.val("layer")) or "").replace("Courtyard", "CrtYd")
                 if layer in ("F.CrtYd", "B.CrtYd"):
                     drawings[layer[0]].append(n)
         ref = part["ref"]

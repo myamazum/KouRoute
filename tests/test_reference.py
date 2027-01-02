@@ -44,6 +44,18 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(set(result["by_net"]), {"/SIG", "/S2"})
         self.assertAlmostEqual(result["by_net"]["/SIG"]["plane"]["min_margin_mm"], 0.2)
 
+    def test_common_region_for_all_signals(self):
+        # Each signal alone has 100% coverage over a single island of GND.
+        # Together they do not share a planar connected region.
+        fills = ('(filled_polygon (layer "B.Cu") (pts (xy 1 1) (xy 9 1) (xy 9 3) (xy 1 3))) '
+                 '(filled_polygon (layer "B.Cu") (pts (xy 1 5) (xy 9 5) (xy 9 9) (xy 1 9)))')
+        board = BOARD.replace(FILL, fills)
+        self.assertEqual(self.check(0, board)["reference_components"], 1)
+        result = self.check(1, board, extra=["--net", "/S2"])
+        self.assertEqual(result["reference_components"], 2)
+        self.assertEqual(result["percent"], 100)
+        self.assertTrue(any("common region" in e for e in result["violations"]))
+
     def test_centreline_coverage_does_not_guarantee_width(self):
         for result in (self.check(1, BOARD.replace("0.4)", "0.5)")),
                        self.check(1, extra=["--margin-mm", "0.25"])):

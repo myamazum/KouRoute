@@ -54,7 +54,12 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual((m["components"], m["margin_violation_mm"]), (2, 0))
         self.check(self.split, [line(1, 4)], 1, True)
         separate = inspect(self.split, {"A": [line(1, 4)], "B": [line(8, 11)]}, 1)
-        self.assertFalse(separate["violations"])
+        self.assertEqual(separate["reference_components"], 2)
+        self.assertTrue(any("common region" in err for err in separate["violations"]))
+        self.assertEqual([r["components"] for r in separate["by_net"].values()], [1, 1])
+        common = inspect(self.split, {"A": [line(1, 4)], "B": [line(2, 4)]}, 1)
+        self.assertEqual(common["reference_components"], 1)
+        self.assertFalse(common["violations"])
 
     def test_crossing_split_and_overlapping_edge_bands(self):
         m = self.check(self.split, [line(1, 11)], 0.5, False)

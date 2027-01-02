@@ -39,11 +39,12 @@ def test_stats():
             board = Board(path)
             stats = net_stats(board)
             assert list(stats) == ["", "A", "B", "SIG[0]", "V"]
-            assert stats[""] == dict(tracks=1, vias=1, length_mm=2, min_width_mm=0.2)
-            assert stats["A"] == dict(tracks=2, vias=1, length_mm=6, min_width_mm=0.18)
-            assert stats["B"] == dict(tracks=0, vias=0, length_mm=0, min_width_mm=None)
-            assert stats["V"] == dict(tracks=0, vias=1, length_mm=0, min_width_mm=None)
-            assert stats["SIG[0]"]["tracks"] == 1 and math.isclose(stats["SIG[0]"]["length_mm"], math.pi, abs_tol=0.001)
+            assert stats[""] == dict(tracks=1, vias=1, total_trace_length_mm=2, length_mm=2, min_width_mm=0.2)
+            assert stats["A"] == dict(tracks=2, vias=1, total_trace_length_mm=6, length_mm=6, min_width_mm=0.18)
+            assert stats["B"] == dict(tracks=0, vias=0, total_trace_length_mm=0, length_mm=0, min_width_mm=None)
+            assert stats["V"] == dict(tracks=0, vias=1, total_trace_length_mm=0, length_mm=0, min_width_mm=None)
+            assert all(row["total_trace_length_mm"] == row["length_mm"] for row in stats.values())
+            assert stats["SIG[0]"]["tracks"] == 1 and math.isclose(stats["SIG[0]"]["total_trace_length_mm"], math.pi, abs_tol=0.001)
             board.tracks.reverse()
             assert net_stats(board) == stats
             board.tracks.clear()

@@ -124,7 +124,7 @@ The input board is never changed. The demo boards are example circuits generated
 | `demo_4layer_routed_result.json` | open connections, errors, track and via counts |
 | `demo_4layer_routed_kouroute/` | intermediate files and logs; safe to delete |
 
-In `_result.json`, `net_stats` gives the number of tracks and vias (`tracks`, `vias`), total centreline length (`length_mm`) and minimum track width (`min_width_mm`) for each net. Length includes existing tracks and portions inside pads. Arcs are approximated by line segments. Via depth and zones are excluded. The minimum width is `null` for nets without tracks.
+In `_result.json`, `net_stats` gives the number of tracks and vias (`tracks`, `vias`), total centreline length (`total_trace_length_mm`, with legacy `length_mm` kept as an identical value) and minimum track width (`min_width_mm`) for each net. Length includes existing tracks and portions inside pads. Arcs are approximated by line segments. Via depth and zones are excluded. The minimum width is `null` for nets without tracks.
 
 Nets with only pads are included. Names found only in the net table are omitted. Tracks and vias without a net are grouped under the empty key `""` and count towards the board totals.
 
@@ -157,10 +157,18 @@ python3 kouroute route board.kicad_pcb -c settings.json --reroute-net /RX --rero
 
 Lock any sections you want to keep in KiCad. KouRoute removes all unlocked tracks and vias on the named nets and routes only those nets. After saving, it checks the IDs, geometry, net names and lock states of the retained tracks and vias.
 
-- Each net needs at least two copper pads and an unlocked track or arc. Nets with grouped or length-tuned tracks, zones, copper drawings or entries in `planes`, `pours` or `skip_nets` cannot be selected.
+- Each net needs at least two copper pads and an unlocked track or arc. Nets with grouped or length-tuned tracks, zones, copper drawings or entries in `planes`, `pours` or `skip_nets` cannot be selected. Possible differential pair names (e.g. USB_D+/USB_D- and CSI_P0/CSI_N0) are rejected even when both are selected. Pair and length-matching settings cannot be combined with this mode. Exclude manually tuned nets that cannot be recognized by name or group.
 - Use a new output name and working directory. Omit `--keep-tracks`. KiCad refills existing zones. No new planes or pours are added. DRC still covers the entire board, including open connections on other nets.
 
+In selected-net mode any final DRC error, including custom length violations, returns status 1. The original board DRC summary is recorded in `original_drc`. A failed retained-copper comparison prevents final output publication.
+
 Open the output board in KiCad. The example above produces `trial.kicad_pcb`. Without `-o`, the default is `YOUR_BOARD_routed.kicad_pcb`.
+
+### Custom rules and part listing
+
+`route`, `place` and `drc` preflight any matching `.kicad_dru` for UTF-8, parentheses, version and rule structure. This does not evaluate constraint names or conditions; verify those in KiCad's custom rules editor.
+
+`parts --json --pads` and `parts --check FILE` expose the existing part listing in JSON and check exact pad XY distances and mounting sides. See the [specification and example](placement-review.md).
 
 ### Let it place the small parts too
 
@@ -276,9 +284,9 @@ python3 -m pip install 'shapely>=2,<3'
 python3 -m kouroute.reference BOARD.kicad_pcb --layer F.Cu --plane In1.Cu --reference GND --net CLK --margin-mm 0.1
 ```
 
-Repeat `--net` for additional exact net names. Each signal must lie over one connected region of copper. The centreline distance to each edge or hole must be at least half the local width or `--margin-mm` (default 0), whichever is greater. Signal vias and traces on other layers fail this single-layer check.
+Repeat `--net` for additional exact net names. All selected signals must lie over the same connected region of copper. The centreline distance to each edge or hole must be at least half the local width or `--margin-mm` (default 0), whichever is greater. Signal vias and traces on other layers fail this single-layer check.
 
-In the JSON output, `percent` measures centreline coverage. Even 100% can leave a trace edge uncovered. Each net reports its minimum centreline distance as `plane.min_margin_mm` and the affected length on the chosen layer as `plane.margin_violation_mm`. Exit codes are 0 for a pass, 1 for violations and 2 for invalid input or missing data such as zone fills.
+In the JSON output, `reference_components` counts the occupied reference copper regions and `percent` measures centreline coverage. Even 100% can leave a trace edge uncovered. Each net reports its minimum centreline distance as `plane.min_margin_mm` and the affected length on the chosen layer as `plane.margin_violation_mm`. Exit codes are 0 for a pass, 1 for violations and 2 for invalid input or missing data such as zone fills.
 
 The calculation uses saved zone fills only, approximates arcs with polylines and treats all drills as through holes. It cannot determine whether fills are current, check electrical connectivity or predict return currents or impedance.
 

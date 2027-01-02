@@ -5,7 +5,6 @@ KiCad 7 to 9: kicad-cli cannot refill zones yet, so swig.py does the same throug
 Both give a list of {"type", "error", "items": [{"uuid", "x", "y"}]}.
 """
 import json
-import math
 import os
 import re
 import shutil
@@ -90,7 +89,7 @@ class KiCad:
 def read(rep):
     """KiCad's JSON report -> list of violations"""
     def coordinate(x):
-        return type(x) is int or (type(x) is float and math.isfinite(x))
+        return type(x) in (int, float) and -sys.float_info.max <= x <= sys.float_info.max
 
     bad = "cannot read KiCad's DRC report"
     if not isinstance(rep, dict) or not all(isinstance(rep.get(k), list) for k in ("violations", "unconnected_items")):
@@ -111,11 +110,12 @@ def read(rep):
         for i in v.get("items", []):
             if not isinstance(i, dict) or not isinstance(i.get("uuid", ""), str):
                 raise KiCadError(bad + ": invalid item")
-            if "pos" in i:
-                p = i["pos"]
-                if not isinstance(p, dict) or not all(coordinate(p.get(k)) for k in ("x", "y")):
-                    raise KiCadError(bad + ": invalid item position")
-                items.append({"uuid": i.get("uuid", ""), "x": p["x"], "y": p["y"]})
+            p = i.get("pos")
+            if not isinstance(p, dict) or not all(coordinate(p.get(k)) for k in ("x", "y")):
+                raise KiCadError(bad + ": invalid item position")
+            items.append({"uuid": i.get("uuid", ""), "x": p["x"], "y": p["y"]})
+        if v["type"] == "unconnected_items" and not items:
+            raise KiCadError(bad + ": missing unconnected item positions")
         out.append({"type": v["type"], "error": v["severity"] == "error", "items": items})
     return out
 

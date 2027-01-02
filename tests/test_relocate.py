@@ -48,6 +48,10 @@ class RelocationTests(unittest.TestCase):
         grouped = R.replace('(at 14', '(uuid "id") (at 14')
         self.assertEqual(first(board(IC, grouped, extra='(group "g" (members "id"))'))["skip"], "grouped")
 
+    def test_courtyard_layer_aliases(self):
+        front, back = IC.replace("F.CrtYd", "F.Courtyard"), R.replace("F.CrtYd", "F.Courtyard")
+        self.assertEqual(first(board(front, back)), first(board(IC, R)))
+
     def test_courtyard(self):
         self.assertEqual(first(board(IC, R))["candidates"][0]["at"], [12, 9, 0])
         self.assertFalse(first(board(IC, R, part("J1", 12, 9)))["candidates"])
