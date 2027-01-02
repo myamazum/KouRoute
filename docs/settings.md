@@ -24,7 +24,6 @@
 | `planes` | なし | 面で受けるネットと層。例 `{"GND": "In1.Cu"}`。このネットは線でつながず、パッドの近くにビアを打って面へ落とす。その層にゾーンがなければ基板全体に作る。最大8ネット |
 | `routing_layers` | 面以外の全銅層 | 配線に使う層。例 `["F.Cu", "In2.Cu", "B.Cu"]` |
 | `net_rules` | なし | ネットごとの太さなど。上から見て最初に合った行を使う。書かない項目はネットクラスの値 |
-| `min_widths_mm` | なし | 最終基板の配線幅の下限（ネット名は完全一致）。例 `{"PWM2": 0.2}`。線がない場合も不合格。探索時の幅は変えない |
 | `skip_nets` | なし | 配線しないネット |
 | `fixed_zones` | なし | 配線層にあるゾーンのうち、動かさない銅箔として扱うネット。ほかのゾーンは配線のあとでKiCadが塗り直すので、障害物とみなさない |
 | `pours` | なし | 配線後に流し込むゾーン。`net`、`layers` のほか `clearance`、`min_width`、`priority`、`pads`（`thermal`／`solid`／`none`） |
@@ -125,7 +124,6 @@ One JSON file. Anything left out comes from the board's design rules (`.kicad_pr
 | `planes` | none | Nets carried by a plane, e.g. `{"GND": "In1.Cu"}`. They are not joined by tracks; each pad gets a via next to it. If the layer has no zone for the net, one is made over the whole board. At most 8 nets |
 | `routing_layers` | every copper layer that is not a plane | Layers for tracks |
 | `net_rules` | none | Per-net sizes; the first matching entry wins, missing values come from the net class |
-| `min_widths_mm` | none | Minimum final trace width by exact net name, e.g. `{"PWM2": 0.2}`. No tracks also fails. Does not change routing widths. |
 | `skip_nets` | none | Nets to leave alone |
 | `fixed_zones` | none | Nets whose zones on routing layers are treated as solid copper. Other zones are ignored, because KiCad refills them around the new tracks |
 | `pours` | none | Zones added after routing: `net`, `layers`, and optionally `clearance`, `min_width`, `priority`, `pads` (`thermal` / `solid` / `none`) |

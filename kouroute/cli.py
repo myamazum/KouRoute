@@ -13,7 +13,7 @@ from .drc import KiCad
 from .export_grid import WIDE, export, split_layers
 from .render import render
 from .routes import read_routes
-from .stats import net_stats, check_widths
+from .stats import net_stats
 from .spokes import Spokes, starved
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -104,13 +104,7 @@ def mend_spokes(kicad, out, cfg, vio, s, routed):
 
 def cmd_route(a):
     cfg = config.load(a.config)
-    r, src = cfg["router"], os.path.abspath(a.board)
-    board = Board(src)
-    known = set(board.nets()) | {t.net for t in board.tracks} | {z.net for z in board.zones}
-    unknown = set(cfg["min_widths_mm"]) - known
-    if unknown:
-        raise config.ConfigError("unknown net in min_widths_mm: " + ", ".join(sorted(unknown)))
-    pfr, kicad = binary("pfr"), KiCad()
+    r, src, pfr, kicad = cfg["router"], os.path.abspath(a.board), binary("pfr"), KiCad()
     out = os.path.abspath(a.output or os.path.splitext(src)[0] + "_routed.kicad_pcb")
     if out == src:
         sys.exit("the output must not overwrite the input board")
@@ -128,6 +122,7 @@ def cmd_route(a):
         return kicad.check(w(name + ".kicad_pcb"), w(name + "_drc.json"))
 
     print("prepare (KiCad %s)" % kicad.version)
+    board = Board(src)
     if not board.rules.found:
         print("    note: no .kicad_pro next to the board, so KiCad's default design rules are used")
     if not a.keep_tracks:
@@ -224,17 +219,10 @@ def cmd_route(a):
             board = Board(out)
             with open(stem + "_drc.json", encoding="utf-8") as f:
                 s = drc.summary(drc.read(json.load(f)))
-    board = Board(out)  # measure final copper after spoke repairs
+    board = Board(out)  # measure the saved copper, including final repairs
     necks = sorted({t.net for t in board.tracks if t.uid in thin})
     s.update(necks=necks, net_stats=net_stats(board), tracks=count(board, False), vias=count(board, True), version=__version__, kicad=kicad.version,
              seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
-    if cfg["min_widths_mm"]:
-        s["width_checks"] = check_widths(s["net_stats"], cfg["min_widths_mm"])
-        s["width_checks_passed"] = all(row["passed"] for row in s["width_checks"].values())
-        for name, row in s["width_checks"].items():
-            if not row["passed"]:
-                print("  minimum width FAIL: %s: %s (actual %s mm, required %s mm)" %
-                      (name, row["reason"], row["actual_mm"], row["required_mm"]))
     with open(stem + "_result.json", "w") as f:
         json.dump(s, f, indent=1)
     if not a.no_render:
@@ -243,7 +231,7 @@ def cmd_route(a):
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
     if necks:
         print("  thinner than asked for a short way at narrow pins: " + ", ".join(necks))
-    return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 and s.get("width_checks_passed", True) else 1
+    return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1
 
 
 def cmd_demo(a):

@@ -4,12 +4,10 @@ import math
 import os
 import sys
 import tempfile
-from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kouroute.board import Board
-from kouroute.stats import net_stats, check_widths
-from kouroute import config, cli
+from kouroute.stats import net_stats
 
 
 BOARD = """(kicad_pcb (version %(version)s) (generator pcbnew)
@@ -41,42 +39,11 @@ def test_stats():
             board = Board(path)
             stats = net_stats(board)
             assert list(stats) == ["", "A", "B", "SIG[0]", "V"]
-            assert stats[""] == dict(tracks=1, vias=1, length_mm=2, min_width_mm=0.2)
-            assert stats["A"] == dict(tracks=2, vias=1, length_mm=6, min_width_mm=0.18)
-            assert stats["B"] == dict(tracks=0, vias=0, length_mm=0, min_width_mm=None)
-            assert stats["V"] == dict(tracks=0, vias=1, length_mm=0, min_width_mm=None)
-            assert stats["SIG[0]"]["tracks"] == 1 and math.isclose(stats["SIG[0]"]["length_mm"], math.pi, abs_tol=0.001)
-            checks = check_widths(stats, {"A": .18, "SIG[0]": .16, "B": .1, "V": .1, "zone": .1})
-            assert checks["A"]["passed"] and not checks["SIG[0]"]["passed"]
-            assert all(checks[n]["reason"] == "no traces" for n in ("B", "V", "zone"))
-            assert check_widths(stats, {"/other/A": .1})["/other/A"]["actual_mm"] is None
-            for value in (True, 0, -1, "0.2", float("inf"), float("nan"), 10**400):
-                cfg_path = os.path.join(tmp, "cfg.json")
-                with open(cfg_path, "w") as f:
-                    json.dump({"min_widths_mm": {"A": value}}, f)
-                try:
-                    config.load(cfg_path)
-                except config.ConfigError:
-                    pass
-                else:
-                    raise AssertionError(value)
-            with open(cfg_path, "w") as f:
-                f.write('{"min_widths_mm":{"A":0.2,"A":0.3}}')
-            try:
-                config.load(cfg_path)
-            except config.ConfigError:
-                pass
-            else:
-                raise AssertionError("duplicate width limit")
-            with open(cfg_path, "w") as f:
-                json.dump({"min_widths_mm": {"unknown": 0.2}}, f)
-            with patch.object(cli, "binary", side_effect=AssertionError("should fail before routing")):
-                try:
-                    cli.main(["route", path, "-c", cfg_path])
-                except SystemExit as exc:
-                    assert "unknown net" in str(exc)
-                else:
-                    raise AssertionError("unknown net")
+            assert stats[""] == dict(tracks=1, vias=1, total_trace_length_mm=2, min_width_mm=0.2)
+            assert stats["A"] == dict(tracks=2, vias=1, total_trace_length_mm=6, min_width_mm=0.18)
+            assert stats["B"] == dict(tracks=0, vias=0, total_trace_length_mm=0, min_width_mm=None)
+            assert stats["V"] == dict(tracks=0, vias=1, total_trace_length_mm=0, min_width_mm=None)
+            assert stats["SIG[0]"]["tracks"] == 1 and math.isclose(stats["SIG[0]"]["total_trace_length_mm"], math.pi, abs_tol=0.001)
             board.tracks.reverse()
             assert net_stats(board) == stats
             board.tracks.clear()

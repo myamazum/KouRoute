@@ -205,26 +205,13 @@ The input board is never changed. The demo boards are made-up circuits drawn by 
 | `demo_4layer_routed_result.json` | open connections, errors, track and via counts |
 | `demo_4layer_routed_kouroute/` | intermediate files and logs; safe to delete |
 
-In `_result.json`, `net_stats` gives the number of tracks and vias (`tracks`, `vias`), total centreline length (`length_mm`) and minimum track width (`min_width_mm`) for each net. Length includes existing tracks and portions inside pads. Arcs are approximated by line segments. Via depth and zones are excluded. The minimum width is `null` for nets without tracks.
+The exit code is 0 when nothing is open and there is no routing error, otherwise 1.
 
-Nets with only pads are included. Names found only in the net table are omitted. Tracks and vias without a net are grouped under the empty key `""` and count towards the board totals.
+The `net_stats` entry in `_result.json` lists track count (`tracks`), via count (`vias`), total trace centreline length (`total_trace_length_mm`) and minimum track width (`min_width_mm`) for each net. It includes existing tracks and approximates arcs by polylines; via depth and zones are excluded. This is not the pad-to-pad path length used for length matching.
 
-The exit code is 0 when nothing is open and there is no routing error or requested minimum-width violation, otherwise 1.
+Pad-only nets are included; names found only in the net table are omitted. Unassigned copper is counted under the empty key. Minimum track width is `null` when there are no tracks. These measurements do not change routing or exit status. Use KiCad custom rules for required minimum widths.
 
-#### Check specified minimum trace widths (optional)
-
-Add `"min_widths_mm": {"VBAT": 0.5, "PWM2": 0.2}` to the settings. Each exact net name is checked on the final saved board, including pre-existing tracks and arcs. A trace below the specified width, or a net without traces (including via-only and zone-only nets), fails. Unknown net names and nonpositive or nonfinite values are rejected before routing.
-
-The result contains `width_checks` and `width_checks_passed`. Exit status is 1 for a failed width check even when DRC passes. This is a measurement, not a routing constraint: it does not change `net_rules.width`, `retry_width`, or estimate current capacity.
-
-On the 4-layer demo, PWM2 measured 0.15 mm (KiCad 10.0.8):
-
-| Required width | Opens | Routing errors | Width check | Exit |
-|---|---:|---:|---|---:|
-| 0.10 mm | 0 | 0 | pass | 0 |
-| 1.00 mm | 0 | 0 | fail | 1 |
-
-Run `make -f tests/pr-net-stats.mk test` for unit tests and `make -f tests/pr-net-stats.mk integration` for the routing test.
+Run `make -f tests/pr-net-stats.mk test` for unit tests and `make -f tests/pr-net-stats.mk integration` for routing tests.
 
 ### For your own board
 

@@ -1,9 +1,8 @@
 PYTHON ?= python3
 
-.PHONY: test
+.PHONY: test integration
 test:
 	$(PYTHON) tests/test_stats.py
 
-.PHONY: integration
 integration:
-	$(PYTHON) tests/check_width_route.py
+	$(PYTHON) tests/check_stats_route.py

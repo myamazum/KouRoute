@@ -20,16 +20,5 @@ def net_stats(board):
         traces = [t for t in items if not t.via]
         length = math.fsum(math.dist(a, b) for t in traces for a, b in zip(t.pts, t.pts[1:]))
         result[name] = dict(tracks=len(traces), vias=len(items) - len(traces),
-                            length_mm=length, min_width_mm=min((t.size for t in traces), default=None))
-    return result
-
-
-def check_widths(stats, limits):
-    """An absent track width (including via-only or zone-only nets) cannot pass."""
-    result = {}
-    for name, required in sorted(limits.items()):
-        actual = stats.get(name, {}).get("min_width_mm")
-        passed = actual is not None and math.isfinite(actual) and actual >= required
-        result[name] = dict(required_mm=required, actual_mm=actual, passed=passed,
-                            reason="ok" if passed else "no traces" if actual is None else "below minimum or invalid")
+                            total_trace_length_mm=length, min_width_mm=min((t.size for t in traces), default=None))
     return result

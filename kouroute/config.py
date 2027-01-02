@@ -2,10 +2,8 @@
 import copy
 import fnmatch
 import json
-import sys
 
 DEFAULTS = {
-    "min_widths_mm": {},        # exact net name -> required minimum trace width (report only)
     "grid_mm": 0.05,             # cell size
     "margin_mm": 0.02,           # added to every spacing to absorb grid rounding
     "routing_layers": None,      # e.g. ["F.Cu", "In2.Cu", "B.Cu"]; None = every copper layer that is not a plane
@@ -69,31 +67,16 @@ def _check(given, allowed, where):
         raise ConfigError("unknown key in %s: %s" % (where, ", ".join(bad)))
 
 
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ConfigError("duplicate setting: " + key)
-        result[key] = value
-    return result
-
-
 def load(path=None):
     cfg = copy.deepcopy(DEFAULTS)
     if not path:
         return cfg
     with open(path, encoding="utf-8") as f:
         try:
-            user = json.load(f, object_pairs_hook=_unique)
+            user = json.load(f)
         except ValueError as e:
             raise ConfigError("%s is not valid JSON: %s" % (path, e))
     _check(user, DEFAULTS, path)
-    limits = user.get("min_widths_mm", {})
-    if not isinstance(limits, dict) or any(
-            not isinstance(name, str) or not name.strip() or
-            type(value) not in (int, float) or not 0 < value <= sys.float_info.max
-            for name, value in limits.items()):
-        raise ConfigError('"min_widths_mm" requires exact net names and positive finite widths in mm')
     _check(user.get("router", {}), DEFAULTS["router"], '"router"')
     for r in user.get("net_rules", []):
         _check(r, RULE_KEYS, '"net_rules"')
