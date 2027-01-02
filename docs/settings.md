@@ -50,6 +50,32 @@
 
 `pad_vias` の1行に書けるもの: `nets`（書かなければ面のネット全部）、`min_size`（パッドの短い辺がこれ以上なら打つ。既定2.0mm）、`pitch`（ビアの間隔。既定1.2mm）、`via`、`drill`（書かなければそのネットの値）。ほかの層に部品のパッドや銅がある所には打ちません。ふさがない穴は、はんだを吸い込むことがあります。穴の大きさと、ふさぐかどうかは、基板と実装の業者に確かめてください。熱や電流に足りるかは計算しません。
 
+### 差動ペアと同じ長さ
+
+`pairs` と `match` に書いたネットは、ほかの線より先に引き、そのあとは動かしません。
+
+```json
+"pairs": [{"nets": ["USB_D*", "CSI_*"], "skew": 0.1}],
+"match": [{"nets": "CSI_*", "within": 0.3}]
+```
+
+**`pairs`** の1行に書けるもの:
+
+| キー | 書かないとき | 意味 |
+|---|---|---|
+| `nets` | 必須 | ネット名の型。合ったネットの中から、名前の終わりが `+`/`-` か `P`/`N`（後ろに数字があってもよい）の2本を組にする。`DP`/`DM` も組にするが、KiCadは組とみなさないので、2本の間隔は設計ルールの最小間隔より狭くできない。ほかの名前なら、2本の名前をそのまま並べて書く |
+| `width`, `gap`, `via_gap` | KiCadのネットクラスの差動ペアの値 | 線の幅、2本の間隔、ビアどうしの間隔 |
+| `skew` | 0.2 | 2本の長さの差がこれより大きいとき、短いほうに小さな曲がりを足す（mm） |
+| `layers` | 配線に使う層すべて | 使ってよい層。例: `["F.Cu"]` |
+
+**`match`** の1行に書けるもの: `nets`（組にしたネットと、1本だけのネットのどちらも書ける）、`within`（長さの差をこれ以内にする。既定は0.5mm）。いちばん長いものに合わせて、短いものに曲がりを足します。
+
+- 特性インピーダンスは計算しません。幅と間隔は、基板メーカーの層の構成から計算した値を使ってください。
+- 長さは、パッドの中心からパッドの中心まで、ビアの深さも入れて測ります。層による信号の速さの違いは考えません。
+- ピンの並びが片方の端で逆になっているペアは、その端だけ2本を別々に引き、どちらかがビアで反対側をくぐります。画面と `_result.json` の `equal` に、長さ、差、並んで走る割合、ビアの数を書きます。**目標に届かなかったペアもここでわかります。** `route` の終わり方（終了コード）は変わりません。
+- 先に引いた線は動かさないので、込み合った基板ほど、ほかの線が通りにくくなります。未接続が残るときは、ペアや長さをそろえるネットを減らすか、部品の間を広げてください。
+- すでに線が引いてあるペア（`--keep-tracks`）には手を付けません。
+
 ### 探し方
 
 | 項目 | 既定値 | 意味 |
@@ -143,6 +169,32 @@ Keys of a `net_rules` entry: `nets` (names with `*` and `?`; the part after the 
 | `vias_through_fixed_zones` | `true` | Allow other nets' vias through `fixed_zones` copper |
 
 Keys of a `pad_vias` entry: `nets` (default: every plane net), `min_size` (the shorter side a pad must have, default 2.0 mm), `pitch` (default 1.2 mm), `via` and `drill` (default: the net's own). Places with a pad or other copper on another layer are left out. Open holes can draw solder away from the pad: ask the board house and the assembler about the hole size and whether to fill them. Whether the vias are enough for the heat or the current is not calculated.
+
+### Differential pairs and equal lengths
+
+Nets named under `pairs` and `match` are routed before all others and are not touched afterwards.
+
+```json
+"pairs": [{"nets": ["USB_D*", "CSI_*"], "skew": 0.1}],
+"match": [{"nets": "CSI_*", "within": 0.3}]
+```
+
+Keys of a `pairs` entry:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `nets` | required | Patterns. Among the nets that match, two whose names end in `+`/`-` or `P`/`N` (a number may follow) make a pair. `DP`/`DM` works too, but KiCad does not see such nets as a pair, so their gap cannot be below the clearance of the board. For any other names, list the two nets |
+| `width`, `gap`, `via_gap` | the differential pair values of the net class in KiCad | width of the tracks, gap between them, gap between the two vias |
+| `skew` | 0.2 | mm; if the two lengths differ by more, the shorter track gets small bends |
+| `layers` | every routing layer | layers the pair may use, e.g. `["F.Cu"]` |
+
+Keys of a `match` entry: `nets` (pairs and single nets), `within` (largest difference in length, default 0.5 mm). The shorter ones get bends until they are as long as the longest.
+
+- Impedance is not calculated. Use a width and gap worked out for the layer stack of your board house.
+- Lengths run from the middle of one pad to the middle of the other and include the depth of vias. The speed of the signal on different layers is not considered.
+- If the pins of a pair are in reverse order at one end, the two tracks are routed one by one there, and one dives under the other. Lengths, difference, how much of the way the tracks run side by side and the number of vias are printed and listed under `equal` in `_result.json`. **This is also where you see pairs that missed the goal**; the exit code does not tell.
+- These tracks stay where they are, so on a crowded board the other nets find less room. If connections stay open, name fewer pairs and matched nets, or leave more room between the parts.
+- A pair that has tracks already (`--keep-tracks`) is left alone.
 
 ### Search
 

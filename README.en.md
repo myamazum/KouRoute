@@ -119,6 +119,7 @@ The steps written for the AI are in [AGENTS.md](AGENTS.md). "Routing only" was t
 
 - **Routes** every net with negotiated congestion (PathFinder) and A* search
 - **Drops plane nets** such as GND to an inner plane through a via next to each pad
+- **Differential pairs and equal lengths**: the pairs you name are routed side by side, and shorter tracks get bends until the lengths match
 - **Checks and repairs**: runs KiCad's DRC, removes only the tracks that break a rule, and routes those again
 - **Places parts** (optional): moves capacitors and resistors to where the board is easier to route, and ICs and transistors too if you ask for it. Connectors and holes go to the coordinates you give; the side each part is on is up to you
 - **Continues a partly routed board** with `--keep-tracks`
@@ -450,7 +451,7 @@ Power and motor tracks 0.12 to 0.3 mm (the widths in `kouesc_hard.json`):
 - **Vias in pads**: with 0.1 mm tracks, Freerouting used none. KouRoute put 410 of its 740 vias in pads, KiCadRoutingTools 237 of 661. Such vias have to be filled and capped, so in this respect the Freerouting result is easier to manufacture.
 - With the wider tracks, Freerouting was stopped at a limit of 50 minutes.
 - By default, KiCadRoutingTools added a VBAT plane on inner layer 4 and ran a few signals on inner layer 1.
-- For boards that need differential pairs or length matching, KiCadRoutingTools is the better choice, because it can do both.
+- KiCadRoutingTools has had differential pairs and length matching for longer. Those of KouRoute are new, and the two have not been compared.
 
 ### Compared with other placement tools
 
@@ -525,7 +526,7 @@ Only read about, not run:
 
 ## Limits
 
-- No differential pairs and no length matching. Route fast signals such as USB or camera lines by hand and keep them with `--keep-tracks`.
+- Differential pairs and equal lengths only for the nets you name under [`pairs` and `match`](docs/settings.md#differential-pairs-and-equal-lengths). Impedance is not calculated: you choose width and gap. **Not tested with real signals.**
 - Current is not considered. Make high-current paths first, with zones or wide tracks.
 - Unless asked, no vias for heat or high current are added to large pads, such as those under ICs. For nets with a plane, the setting [`pad_vias`](docs/settings.md#spacing) adds them. For other nets, place them in KiCad first and keep them with `--keep-tracks`, or add them afterwards.
 - `route` does not move parts. When open connections stop falling, moving parts in the crowded area helps more than running longer.

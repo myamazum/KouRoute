@@ -11,6 +11,8 @@ DEFAULTS = {
     "layer_cost": {},            # cost of one step per layer; default 1.15 on the outer layers, 1.0 inside
     "net_rules": [],             # first match wins; anything not given comes from the board's net class
     "skip_nets": [],             # patterns of nets to leave alone
+    "pairs": [],                 # differential pairs, routed side by side before all others: [{"nets": "USB_D*", "width": 0.2, "gap": 0.15}]
+    "match": [],                 # nets or pairs of equal length: [{"nets": "CSI_*", "within": 0.5}]
     "fixed_zones": [],           # patterns: zones of these nets on routing layers are kept as solid obstacles/copper
     "edge_clearance_mm": None,   # None = the value in the board's design rules
     "hole_clearance_mm": None,
@@ -53,6 +55,7 @@ DEFAULTS = {
 AT_KEYS, WIDE_KEYS = {"part", "x", "y", "angle"}, {"nets", "parts", "width", "side", "clearance"}
 NEAR_KEYS, APART_KEYS, SHORT_KEYS, KEEPOUT_KEYS = {"part", "to", "mm", "nets", "weight"}, {"part", "from", "mm"}, {"nets", "weight"}, {"side", "box"}
 RULE_KEYS = {"nets", "width", "retry_width", "clearance", "via", "drill"}
+PAIR_KEYS, MATCH_KEYS = {"nets", "width", "gap", "via_gap", "skew", "layers"}, {"nets", "within"}
 PAD_VIA_KEYS = {"nets", "min_size", "pitch", "via", "drill"}
 POUR_KEYS = {"net", "layers", "clearance", "min_width", "priority", "pads"}
 
@@ -86,6 +89,13 @@ def load(path=None):
         _check(p, PAD_VIA_KEYS, '"pad_vias"')
         if p.get("pitch", 1) <= 0:
             raise ConfigError('"pitch" in "pad_vias" must be more than 0')
+    for name, keys in (("pairs", PAIR_KEYS), ("match", MATCH_KEYS)):
+        for p in user.get(name, []):
+            _check(p, keys, '"%s"' % name)
+            if "nets" not in p:
+                raise ConfigError('every entry of "%s" needs "nets"' % name)
+            if any(not isinstance(p[k], (int, float)) or p[k] <= 0 for k in keys - {"nets", "layers"} if k in p):
+                raise ConfigError('"%s": widths, gaps and lengths are numbers above 0' % name)
     for p in user.get("pours", []):
         _check(p, POUR_KEYS, '"pours"')
     place = user.get("place", {})

@@ -1,4 +1,4 @@
-"""Draw two small placed boards to try the router on.  usage: python3 make_demo.py OUT_DIR
+"""Draw three small placed boards to try the router on.  usage: python3 make_demo.py OUT_DIR
 
 Everything (footprints, netlist, placement) is made up here for the demo; no library or product data is used.
 Needs the pcbnew module of KiCad 7; the boards it makes are already in this folder.
@@ -72,7 +72,7 @@ class Demo:
         if back:
             f.Flip(V(x, y), getattr(pcbnew, "FLIP_DIRECTION_TOP_BOTTOM", False))
 
-    def save(self, folder, name, clearance, power):
+    def save(self, folder, name, clearance, power, diff=()):
         path = os.path.join(folder, name + ".kicad_pcb")
         pcbnew.SaveBoard(path, self.b)
         base = {"bus_width": 12, "line_style": 0, "wire_width": 6, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25,
@@ -88,6 +88,9 @@ class Demo:
                                             dict(base, name="Power", track_width=0.3)],
                                 "meta": {"version": 3},
                                 "netclass_patterns": [{"netclass": "Power", "pattern": n} for n in power]}}
+        if diff:
+            pro["net_settings"]["classes"].append(dict(base, name="Diff", track_width=0.15, diff_pair_width=0.15, diff_pair_gap=0.15, diff_pair_via_gap=0.2))
+            pro["net_settings"]["netclass_patterns"] += [{"netclass": "Diff", "pattern": n} for n in diff]
         with open(os.path.join(folder, name + ".kicad_pro"), "w") as f:
             json.dump(pro, f, indent=1)
         print(path)
@@ -188,8 +191,39 @@ def two_layer(folder):
     d.save(folder, "demo_2layer", 0.15, ["VCC"])
 
 
+PAIRS = ["USB_D*", "CSI_*", "TX*", "RX*"]
+
+
+def pairs(folder):
+    """Seven differential pairs: USB through a protection part, a camera with equal lengths, a link with capacitors in series; and a card"""
+    d = Demo(44, 32, 4)
+    left = ["+3V3", "CSI_D0_N", "CSI_D0_P", "GND", "CSI_CK_N", "CSI_CK_P", "GND", "CSI_D1_N", "CSI_D1_P", "GND", "SDA", "SCL"]
+    bottom = ["+3V3", "USB_D-", "USB_D+", "GND", "IO0", "IO1", "IO2", "IO3", "GND", "IO4", "IO5", "+3V3"]
+    right = ["GND", "RX_N", "RX_P", "GND", "TX_N", "TX_P", "GND", "XIN", "XOUT", "IO6", "IO7", "+3V3"]
+    top = ["SD_CK", "SD_CMD", "SD_D0", "SD_D1", "SD_D2", "SD_D3", "GND", "IO8", "IO9", "IO10", "IO11", "+3V3"]
+    d.part("U1", 22, 15, quad(12, 0.5, 3.45, 0.25, 0.8, 5.0), dict({str(k + 1): n for k, n in enumerate(left + bottom + right + top)}, **{"49": "GND"}))
+    cam = ["+3V3", "SDA", "SCL", "GND", "CSI_D1_P", "CSI_D1_N", "GND", "CSI_CK_P", "CSI_CK_N", "GND", "CSI_D0_P", "CSI_D0_N", "GND", "GND", "GND"]
+    d.part("J2", 2.5, 15, row(15, 0.5, 0.3, 1.2), {str(k + 1): n for k, n in enumerate(cam)}, rot=90)
+    usb = ["GND", "VBUS", "USB_D-", "USB_D+", "USB_D-", "USB_D+", "VBUS", "GND"]
+    d.part("J1", 15, 29.5, row(8, 0.5, 0.3, 1.1), {str(k + 1): n for k, n in enumerate(usb)})
+    d.part("U3", 16, 24.5, dual(6, 0.95, 1.35, 0.6, 1.1),
+           {"1": "USB_D-", "2": "GND", "3": "USB_D+", "4": "USB_D+", "5": "VBUS", "6": "USB_D-"}, rot=90)
+    link = ["GND", "TXC_P", "TXC_N", "GND", "RX_P", "RX_N", "GND"]
+    d.part("J3", 41, 15, row(7, 0.8, 0.4, 1.4), {str(k + 1): n for k, n in enumerate(link)}, rot=270)
+    d.part("U4", 32, 4.5, dual(8, 1.27, 2.7, 0.6, 1.5),
+           dict(zip("12345678", ["SD_D2", "SD_D3", "SD_CMD", "GND", "SD_D1", "SD_D0", "SD_CK", "+3V3"])))
+    d.part("J4", 31, 29, row(12, 2.0, 1.4, 1.4, 0.8),
+           {str(k + 1): n for k, n in enumerate(["IO0", "IO1", "IO2", "IO3", "GND", "IO4", "IO5", "IO6", "IO7", "IO8", "IO9", "IO10"])})
+    for ref, x, y, a, c in [("C1", 31, 12.2, "TX_P", "TXC_P"), ("C2", 31, 13.4, "TX_N", "TXC_N"), ("R1", 10, 6, "SDA", "+3V3"),
+                            ("R2", 10, 8, "SCL", "+3V3"), ("R3", 15, 5, "IO11", "GND"), ("C3", 17, 8, "+3V3", "GND"),
+                            ("C4", 26.5, 21.5, "+3V3", "GND"), ("C5", 28, 9.5, "+3V3", "GND"), ("C6", 14, 11, "+3V3", "GND")]:
+        d.part(ref, x, y, CHIP, two(a, c))
+    d.part("Y1", 34, 19, [(1, -0.95, 0, 1.0, 0.8, None), (2, 0.95, 0, 1.0, 0.8, None)], two("XIN", "XOUT"))
+    d.save(folder, "demo_pairs", 0.127, ["VBUS"], PAIRS)
+
+
 if __name__ == "__main__":
     folder = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(folder, exist_ok=True)
-    {"2": two_layer, "4": four_layer}[sys.argv[2]](folder) if len(sys.argv) > 2 else [os.system(
-        '"%s" "%s" "%s" %s' % (sys.executable, os.path.abspath(__file__), folder, n)) for n in "42"]
+    {"2": two_layer, "4": four_layer, "pairs": pairs}[sys.argv[2]](folder) if len(sys.argv) > 2 else [os.system(
+        '"%s" "%s" "%s" %s' % (sys.executable, os.path.abspath(__file__), folder, n)) for n in ("4", "2", "pairs")]

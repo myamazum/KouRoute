@@ -1,0 +1,7 @@
+(version 1)
+(rule "pair"
+  (condition "A.NetClass == 'Diff' && AB.isCoupledDiffPair()")
+  (constraint diff_pair_gap (min 0.149mm)))
+(rule "camera"
+  (condition "A.NetName == 'CSI_*'")
+  (constraint skew (max 0.3mm)))

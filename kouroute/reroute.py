@@ -46,20 +46,13 @@ def protect_pairs(board, nets, cfg):
     """Selected-net mode does not route pairs or tune lengths together."""
     if cfg.get("pairs") or cfg.get("match"):
         raise RerouteError("selected-net routing does not support pairs or match settings")
-    # Until the upstream differential-pair implementation is merged, use its
-    # naming convention conservatively. Both members must remain untouched.
+    from .pairs import partner
     names = set(board.nets()) | {t.net for t in board.tracks if t.net}
-    changes = {"+": "-", "-": "+", "P": "NM", "N": "P", "M": "P",
-               "p": "nm", "n": "p", "m": "p"}
     for name in sorted(nets):
-        k = len(name.rstrip("0123456789_")) - 1
-        if k <= 0:
-            continue
-        for letter in changes.get(name[k], ""):
-            other = name[:k] + letter + name[k + 1:]
-            if other in names:
-                raise RerouteError("possible differential pair %s / %s: reroute as a pair instead"
-                                   % (name, other))
+        other, _ = partner(name, names)
+        if other is not None:
+            raise RerouteError("possible differential pair %s / %s: reroute as a pair instead"
+                               % (name, other))
 
 
 def prepare(board, nets, cfg):

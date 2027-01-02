@@ -1,0 +1,102 @@
+{
+ "board": {
+  "design_settings": {
+   "rules": {
+    "min_clearance": 0.127,
+    "min_track_width": 0.127,
+    "min_copper_edge_clearance": 0.3,
+    "min_hole_clearance": 0.2,
+    "min_hole_to_hole": 0.25,
+    "min_through_hole_diameter": 0.2,
+    "min_via_diameter": 0.45,
+    "min_via_annular_width": 0.1,
+    "min_resolved_spokes": 1,
+    "min_connection": 0.0
+   }
+  }
+ },
+ "meta": {
+  "filename": "demo_pairs.kicad_pro",
+  "version": 1
+ },
+ "net_settings": {
+  "classes": [
+   {
+    "bus_width": 12,
+    "line_style": 0,
+    "wire_width": 6,
+    "diff_pair_gap": 0.25,
+    "diff_pair_via_gap": 0.25,
+    "diff_pair_width": 0.2,
+    "microvia_diameter": 0.3,
+    "microvia_drill": 0.1,
+    "clearance": 0.127,
+    "via_diameter": 0.5,
+    "via_drill": 0.25,
+    "pcb_color": "rgba(0, 0, 0, 0.000)",
+    "schematic_color": "rgba(0, 0, 0, 0.000)",
+    "name": "Default",
+    "track_width": 0.15
+   },
+   {
+    "bus_width": 12,
+    "line_style": 0,
+    "wire_width": 6,
+    "diff_pair_gap": 0.25,
+    "diff_pair_via_gap": 0.25,
+    "diff_pair_width": 0.2,
+    "microvia_diameter": 0.3,
+    "microvia_drill": 0.1,
+    "clearance": 0.127,
+    "via_diameter": 0.5,
+    "via_drill": 0.25,
+    "pcb_color": "rgba(0, 0, 0, 0.000)",
+    "schematic_color": "rgba(0, 0, 0, 0.000)",
+    "name": "Power",
+    "track_width": 0.3
+   },
+   {
+    "bus_width": 12,
+    "line_style": 0,
+    "wire_width": 6,
+    "diff_pair_gap": 0.15,
+    "diff_pair_via_gap": 0.2,
+    "diff_pair_width": 0.15,
+    "microvia_diameter": 0.3,
+    "microvia_drill": 0.1,
+    "clearance": 0.127,
+    "via_diameter": 0.5,
+    "via_drill": 0.25,
+    "pcb_color": "rgba(0, 0, 0, 0.000)",
+    "schematic_color": "rgba(0, 0, 0, 0.000)",
+    "name": "Diff",
+    "track_width": 0.15
+   }
+  ],
+  "meta": {
+   "version": 3
+  },
+  "netclass_patterns": [
+   {
+    "netclass": "Power",
+    "pattern": "VBUS"
+   },
+   {
+    "netclass": "Diff",
+    "pattern": "USB_D*"
+   },
+   {
+    "netclass": "Diff",
+    "pattern": "CSI_*"
+   },
+   {
+    "netclass": "Diff",
+    "pattern": "TX*"
+   },
+   {
+    "netclass": "Diff",
+    "pattern": "RX*"
+   }
+  ]
+ }
+}

@@ -14,6 +14,8 @@ from .config import matches, rule_for
 
 THIN = 0.25                                           # narrowest strip of a zone outside the spokes, KiCad's default
 ROUND_PADS = 1.0                                      # extra cost of a track where the spokes of a pad reach into its zone
+ROUND_PAIRS = 0.8                                     # mm: a differential pair rather stays this far from the pads of others
+GUARD = 20.0                                          # extra cost beside a pad that was shut in before
 WIDE = "wide copper"                                  # name of the zones that kouroute place draws for high currents
 
 
@@ -123,9 +125,10 @@ def split_layers(board, cfg):
     return layers, planes
 
 
-def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
+def export(b, out_dir, cfg, retry=False, reserved=(), only=None, pairs=(), guard=()):
     """-> what import_routes needs: grid origin, layers, nets.  reserved: [(net, layer, point, radius)], round places for one net only
-    only: route no other nets than these"""
+    only: route no other nets than these; pairs: differential pairs to route instead of single nets
+    guard: pads that need their way out, so others keep away from them if they can"""
     rules = Rules(b, cfg, retry)
     layers, planes = split_layers(b, cfg)
     nl, margin = len(layers), float(cfg["margin_mm"])
@@ -141,6 +144,7 @@ def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
     todo = {n for n, c in count.items() if (c > 1 or n in planes) and not matches(n, cfg["skip_nets"])}
     if only is not None:
         todo &= only
+    todo = {n for p in pairs for n in p.nets} or todo
     if not todo:
         raise SystemExit("nothing to route: no net has two pads")
     rs = [rules(n) for n in todo]
@@ -164,7 +168,7 @@ def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
     def stamp(polys, net, li, copper=True, block_vias=True, clear=0.0):
         """Reserve the space around copper and return the cells it covers."""
         v = nid(net) if net else -1
-        hn = max(rules(net)["c"] if net else dc, clear) - dh
+        hn = max(rules(net)["c"] if net else dc, clear, dc) - dh
         cells = []
         for poly in polys:
             j, i, m = gr.mask(poly, hn + rqt + margin)
@@ -291,7 +295,7 @@ def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
 
     # join items of one net that share a cell; each group is one terminal
     flat, out, tight = padnet.reshape(-1), [], 0
-    for net in sorted(todo & set(items), key=lambda n: ids[n]):
+    for net in sorted((todo if not pairs else set()) & set(items), key=lambda n: ids[n]):
         terms = []
         for grp in join(items[net]):
             if net in planes and any(it["plane"] for it in grp):
@@ -310,6 +314,17 @@ def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
         if len(terms) >= (1 if net in planes else 2):
             out.append((net, terms))
 
+    for p in guard:
+        for poly in [q for polys in p.polys.values() for q in polys]:
+            j, i, m = gr.mask(poly, ROUND_PAIRS)
+            extra[:, j:j + m.shape[0], i:i + m.shape[1]][:, m] = GUARD
+    if pairs:                                       # leave the other pads a way out
+        for p in b.pads:
+            for li, layer in enumerate(layers):
+                for poly in p.polys.get(layer, []) if p.net and p.net not in todo else []:
+                    j, i, m = gr.mask(poly, ROUND_PAIRS)
+                    window = extra[li, j:j + m.shape[0], i:i + m.shape[1]]
+                    window[m] = np.maximum(window[m], 1.0)
     os.makedirs(out_dir, exist_ok=True)
     padnet.astype("<i2").tofile(os.path.join(out_dir, "padnet.bin"))
     vpad.astype("<i2").tofile(os.path.join(out_dir, "vpad.bin"))
@@ -319,8 +334,8 @@ def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
     given = {b.layer(k): v for k, v in cfg["layer_cost"].items()}
     cost = [float(given.get(x, 1.15 if x in ("F.Cu", "B.Cu") else 1.0)) for x in layers]
     with open(os.path.join(out_dir, "nets.txt"), "w") as f:
-        f.write("KOUROUTE 2\n%d %d %d %g %g %g %g %g %d\n" % (gr.nx, gr.ny, nl, gr.g, margin, rqt, rqv,
-                                                              max_drill + rules.h2h + 0.01, len(out)))
+        f.write("KOUROUTE 3\n%d %d %d %g %g %g %g %g %d %d\n" % (gr.nx, gr.ny, nl, gr.g, margin, rqt, rqv,
+                                                                 max_drill + rules.h2h + 0.01, len(out), len(pairs)))
         f.write(" ".join("%g" % c for c in cost) + "\n")
         for net, terms in out:
             r = rules(net)
@@ -330,9 +345,12 @@ def export(b, out_dir, cfg, retry=False, reserved=(), only=None):
                 li, rest = np.divmod(cells, nn)
                 jj, ii = np.divmod(rest, gr.nx)
                 f.write("T %d " % len(cells) + " ".join("%d %d %d" % t for t in zip(li, jj, ii)) + "\n")
+        if pairs:
+            from .pairs import problem
+            f.write("\n".join(problem(pairs, b, rules, layers, dict(ids=ids, x0=gr.x0, y0=gr.y0), dh)) + "\n")
     print("    grid %dx%dx%d, nets %d, terminals %d, tight pads %d"
           % (gr.nx, gr.ny, nl, len(out), sum(len(t) for _, t in out), tight))
-    return {"x0": gr.x0, "y0": gr.y0, "g": gr.g, "layers": layers, "neck": dw,
+    return {"x0": gr.x0, "y0": gr.y0, "g": gr.g, "ids": ids, "layers": layers, "neck": dw,
             "nets": {str(ids[n]): dict(name=n, neck=dw, **{k: rules(n)[k] for k in ("w", "via", "drill")}) for n, _ in out}}
 
 

@@ -1,0 +1,5 @@
+{
+  "planes": {"GND": "In1.Cu", "+3V3": "In2.Cu"},
+  "pairs": [{"nets": ["USB_D*", "CSI_*", "TX*", "RX*"]}],
+  "match": [{"nets": "CSI_*", "within": 0.3}, {"nets": "SD_*", "within": 1.0}]
+}
