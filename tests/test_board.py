@@ -116,7 +116,10 @@ def test_reports():
         assert [swig.net_of(i["description"]) for v in rep["violations"] for i in v["items"]] == ["DATA[0]", "/A/B", "GND"]
         for bad in (text.split("[unconnected_items]")[0], text.split("** End")[0],
                     text.replace("Found 2 DRC", "Found 1 DRC"), text.replace("Found 1 unconnected", "Found 2 unconnected"),
-                    text.replace("[unconnected_items]", "[open]"), text.replace("; " + word + "error", "")):
+                    text.replace("[unconnected_items]", "[open]"), text.replace("; " + word + "error", ""),
+                    text.replace("7.0000 mm", "missing mm"), text.replace("1.0000 mm", "1e999 mm"),
+                    text.replace("2.0000 mm): Track", "2.0000 mm: Track"),
+                    "\n".join(line for line in text.splitlines() if "@(" not in line)):
             try:
                 swig.parse(bad)
             except SystemExit as e:
@@ -149,10 +152,13 @@ def test_check(tmp):
         tool.kind, tool.cmd = kind, [kind]
         assert check(sample()) == [{"type": "clearance", "error": True, "items": []}]
         missing = '{"violations": [], "unconnected_items": [{"type": "unconnected_items", "severity": "error"}]}'
-        assert drc.summary(check(missing))["unconnected"] == 1
-        wrong_type = missing.replace('"type": "unconnected_items"', '"type": "open"')
-        for text, code in [(wrong_type, 0), (sample(), 5), (None, 0), ("{", 0), ("[]", 0), (sample(severity=None), 0),
-                           (sample(type=[]), 0), (sample(items=[None]), 0), (sample(items=[{"pos": {"x": 0}}]), 0)]:
+        located = missing.replace('"severity": "error"', '"severity": "error", "items": [{"pos": {"x": 1, "y": 2}}]')
+        assert drc.summary(check(located))["unconnected"] == 1
+        wrong_type = located.replace('"type": "unconnected_items"', '"type": "open"')
+        for text, code in [(missing, 0), (wrong_type, 0), (sample(), 5), (None, 0), ("{", 0), ("[]", 0), (sample(severity=None), 0),
+                           (sample(type=[]), 0), (sample(items=[None]), 0), (sample(items=[{"uuid": "missing-pos"}]), 0),
+                           (sample(items=[{"pos": {"x": float("inf"), "y": 0}}]), 0),
+                           (sample(items=[{"pos": {"x": 10**400, "y": 0}}]), 0), (sample(items=[{"pos": {"x": 0}}]), 0)]:
             try:
                 check(text, code)
             except drc.KiCadError as e:

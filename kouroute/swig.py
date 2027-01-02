@@ -5,6 +5,7 @@ usage: python swig.py BOARD REPORT.json [--save-board]
 """
 import collections
 import json
+import math
 import os
 import re
 import sys
@@ -13,7 +14,8 @@ import sys
 SEVERITY = re.compile(r";\s*(?:Severity:\s*)?(error|warning|exclusion)\b")
 ESCAPES = {"slash": "/", "backslash": "\\", "lt": "<", "gt": ">", "colon": ":", "dblquote": '"', "quote": "'",
            "bar": "|", "comma": ",", "dollar": "$", "space": " ", "tab": "\t", "return": "\n", "brace": "{"}
-ITEM = re.compile(r"@\(([-\d.]+) mm, ([-\d.]+) mm\): (.*)")
+NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+ITEM = re.compile(r"@\((" + NUMBER + r") mm, (" + NUMBER + r") mm\): (\S.*)")
 
 
 def parse(text):
@@ -39,8 +41,21 @@ def parse(text):
             if (section == "unconnected pads") != (rule.group(1) == "unconnected_items"):
                 sys.exit(bad + ": inconsistent unconnected item")
             remaining[section] -= 1
-            v = {"type": rule.group(1), "severity": severity.group(1),
-                 "items": [{"uuid": "", "description": d, "pos": {"x": float(x), "y": float(y)}} for x, y, d in ITEM.findall(blk)]}
+            items = []
+            for line in blk.splitlines()[1:]:
+                line = line.strip()
+                if not line.startswith("@"):
+                    continue
+                item = ITEM.fullmatch(line)
+                if item is None:
+                    sys.exit(bad + ": invalid item position")
+                x, y = map(float, item.groups()[:2])
+                if not math.isfinite(x) or not math.isfinite(y):
+                    sys.exit(bad + ": invalid item position")
+                items.append({"uuid": "", "description": item.group(3), "pos": {"x": x, "y": y}})
+            if rule.group(1) == "unconnected_items" and not items:
+                sys.exit(bad + ": missing unconnected item positions")
+            v = {"type": rule.group(1), "severity": severity.group(1), "items": items}
             out["unconnected_items" if v["type"] == "unconnected_items" else "violations"].append(v)
     if not {"DRC violations", "unconnected pads"} <= remaining.keys() or any(remaining.values()):
         sys.exit(bad + ": missing section or inconsistent counts")
