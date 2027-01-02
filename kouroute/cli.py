@@ -141,6 +141,12 @@ def cmd_route(a):
     os.makedirs(work, exist_ok=not selected)
     if selected:
         output.stage_libraries(Path(src).parent, Path(work))
+        # Compare the finished board against the original, not the board
+        # after its selected tracks have been removed.
+        original = w("original.kicad_pcb")
+        shutil.copyfile(src, original)
+        copy_rules(src, original)
+        original_drc = drc.summary(kicad.check(original, w("original_drc.json")))
     start = w("start.kicad_pcb")
     board.save(start)
     copy_rules(src, start)
@@ -159,7 +165,7 @@ def cmd_route(a):
     def attempt(board, name, retry, keep, reserved=(), limit=(r["time_limit_s"], r["patience"])):
         """Route what is open, then take off what breaks a rule.  -> violations"""
         g = w(name + "_grid")
-        info = export(board, g, cfg, retry, reserved, only_nets=selected or None)
+        info = export(board, g, cfg, retry, reserved, only=selected or None)
         if info["nets"]:
             args = [pfr, g, w(name + "_routes.txt"), "--iters", r["iterations"], "--time", limit[0], "--patience", limit[1], "--pf", r["pf_start"],
                     "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
@@ -238,7 +244,8 @@ def cmd_route(a):
         saved = Board(str(path))
         if selected:
             reroute.verify(saved, selected, before)
-            result.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before))
+            result.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before),
+                          original_drc=original_drc)
         result["necks"] = sorted({t.net for t in saved.tracks if t.uid in thin})
         result.update(tracks=count(saved, False), vias=count(saved, True), version=__version__, kicad=kicad.version,
                       seconds=round(time.time() - t0, 1), open_before=base["unconnected"], cycles=history)
@@ -269,6 +276,13 @@ def cmd_route(a):
     necks = s["necks"]
     if necks:
         print("  thinner than asked for a short way at narrow pins: " + ", ".join(necks))
+    # For a selective edit all final DRC errors must be visible in the
+    # status, including custom length/skew rules and thermal connection
+    # errors. Ordinary routing keeps its upstream exit-code contract.
+    if selected and s["other_errors"]:
+        print("  selected-net check failed: %d other DRC errors (original %d)"
+              % (s["other_errors"], s["original_drc"]["other_errors"]))
+        return 1
     return 0 if s["unconnected"] == 0 and s["routing_errors"] == 0 else 1
 
 

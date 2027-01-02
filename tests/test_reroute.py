@@ -48,7 +48,7 @@ class TestSelection(unittest.TestCase):
         keep = reroute.prepare(b, {A}, self.cfg)
         self.assertEqual(set(keep), {"a", "c", "d", "f"})
         for retry in (False, True):
-            info = export(b, self.path.parent, self.cfg, retry, only_nets={A})
+            info = export(b, self.path.parent, self.cfg, retry, only={A})
             self.assertEqual([v["name"] for v in info["nets"].values()], [A])
             clean.ripup(b, [(3, 2)], 20, [], set(keep))
             clean.strip(b, [{"type": "clearance", "items": [{"uuid": u} for u in keep]}], set(keep))
@@ -72,6 +72,44 @@ class TestSelection(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reroute.prepare(b, {A, name}, dict(self.cfg, **changes))
             self.assertEqual(b.tracks, b.original)
+
+    def test_pairs_and_match_preserved(self):
+        for first, second in (("USB_D+", "USB_D-"), ("CSI_P0", "CSI_N0"), ("USB_DP", "USB_DM")):
+            b = self.board((PCB % "").replace(A, first).replace(B, second))
+            for selected in ({first}, {second}, {first, second}):
+                with self.assertRaisesRegex(ValueError, "differential pair"):
+                    reroute.prepare(b, selected, self.cfg)
+                self.assertEqual(b.tracks, b.original)
+        for key in ("pairs", "match"):
+            b = self.board()
+            with self.assertRaisesRegex(ValueError, "pairs or match"):
+                reroute.prepare(b, {A}, dict(self.cfg, **{key: [{"nets": [A, B]}]}))
+            self.assertEqual(b.tracks, b.original)
+
+    def test_other_errors_fail_selected_mode(self):
+        import json
+        self.board()
+        out = self.path.with_name("output.kicad_pcb")
+        work = self.path.with_name("work")
+
+        def check(board, report, save=False):
+            Path(report).write_text("{}")
+            if Path(board).name == out.name:
+                return [{"type": "length_out_of_range", "error": True, "items": []}]
+            return []
+
+        with patch.object(cli, "KiCad", return_value=SimpleNamespace(version="test", check=check)), \
+                patch.object(cli, "export", return_value={"nets": []}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            result = cli.main(["route", str(self.path), "--reroute-net", A, "-o", str(out),
+                               "--work", str(work), "--no-render"])
+        self.assertEqual(result, 1)
+        self.assertTrue(out.is_file())  # available for diagnosis
+        summary = json.loads(out.with_name("output_result.json").read_text())
+        self.assertEqual(summary["original_drc"]["other_errors"], 0)
+        self.assertEqual(summary["other_errors"], 1)
+        self.assertEqual(summary["routing_errors"], 0)
+        self.assertEqual(self.path.read_text(), PCB % "")
 
     def test_lock_and_identity(self):
         for new in ("(uuid b) (locked yes)", "(uuid a)", ""):
