@@ -1,5 +1,7 @@
 # KouRoute — KiCad基板の自動配線と設計の見直し
 
+このブランチは上流の未マージPR #5（差動ペア・等長配線）を統合した検証版です。
+
 [English](README.en.md) · [コマンド一覧](docs/commands.ja.md) · [開発と検証](docs/development.ja.md) · [ライセンスと外部ツール](THIRD_PARTY.md)
 
 このリポジトリの `dev/all` は、[こうへい氏のKouRoute 0.7.0](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902) をもとに Mitsuhiro Yamazumi が機能を追加した開発版です。KiCadで部品を配置した基板を **KiCadRoutingTools（KRT）で配線** し、候補ごとにKiCadの設計規則と、設計者が指定した条件を確認します。配線済みの基板では、残す配線を決めて一部だけを引き直せます。

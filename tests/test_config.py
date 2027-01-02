@@ -52,6 +52,18 @@ class Settings(unittest.TestCase):
             else:
                 self.assertEqual(cfg[key], settings[key])
 
+    def test_pairs_and_match(self):
+        for bad in ({"pairs": None}, {"pairs": [True]}, {"pairs": [{}]},
+                    {"pairs": [{"nets": "USB*", "gap": True}]},
+                    {"pairs": [{"nets": "USB*", "layers": "F.Cu"}]},
+                    {"pairs": [{"nets": "USB*", "width": 0}]},
+                    {"match": [{"nets": [], "within": 0.3}]},
+                    {"match": [{"nets": "CSI*", "within": -0.3}]}):
+            self.check_bad(json.dumps(bad))
+        cfg = config.load(ROOT / "examples" / "demo_pairs.json")
+        self.assertEqual(len(cfg["pairs"]), 1)
+        self.assertEqual(len(cfg["match"]), 2)
+
     def test_placement(self):
         for value in (None, {"center": [0]}, {"gap_mm": -1}, {"mirror": "yy"},
                       {"near": [{"part": "C1"}]}, {"keepouts": [{"side": "B", "box": [1, 2, 3, "4"]}]}):

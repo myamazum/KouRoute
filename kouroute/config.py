@@ -14,6 +14,8 @@ DEFAULTS = {
     "layer_cost": {},            # cost of one step per layer; default 1.15 on the outer layers, 1.0 inside
     "net_rules": [],             # first match wins; anything not given comes from the board's net class
     "skip_nets": [],             # patterns of nets to leave alone
+    "pairs": [],                 # differential pairs, routed side by side before all others: [{"nets": "USB_D*", "width": 0.2, "gap": 0.15}]
+    "match": [],                 # nets or pairs of equal length: [{"nets": "CSI_*", "within": 0.5}]
     "fixed_zones": [],           # patterns: zones of these nets on routing layers are kept as solid obstacles/copper
     "edge_clearance_mm": None,   # None = the value in the board's design rules
     "hole_clearance_mm": None,
@@ -56,6 +58,7 @@ DEFAULTS = {
 AT_KEYS, WIDE_KEYS = {"part", "x", "y", "angle"}, {"nets", "parts", "width", "side", "clearance"}
 NEAR_KEYS, APART_KEYS, SHORT_KEYS, KEEPOUT_KEYS = {"part", "to", "mm", "nets", "weight"}, {"part", "from", "mm"}, {"nets", "weight"}, {"side", "box"}
 RULE_KEYS = {"nets", "width", "retry_width", "clearance", "via", "drill"}
+PAIR_KEYS, MATCH_KEYS = {"nets", "width", "gap", "via_gap", "skew", "layers"}, {"nets", "within"}
 PAD_VIA_KEYS = {"nets", "min_size", "pitch", "via", "drill"}
 POUR_KEYS = {"net", "layers", "clearance", "min_width", "priority", "pads"}
 
@@ -160,6 +163,16 @@ def _validate(cfg):
         _number(cost, "layer_cost", positive=True)
         if cost < 1:
             raise ConfigError("layer_cost must be at least 1")
+    for key, allowed in (("pairs", PAIR_KEYS), ("match", MATCH_KEYS)):
+        if not isinstance(cfg[key], list):
+            raise ConfigError(f"{key} must be an array")
+        for entry in cfg[key]:
+            _check(entry, allowed, key)
+            _names(entry.get("nets"), key + ".nets", single=True)
+            if "layers" in entry:
+                _names(entry["layers"], key + ".layers")
+            for field in sorted(allowed.intersection(entry) - {"nets", "layers"}):
+                _number(entry[field], key + "." + field, positive=True)
     for key, allowed in (("net_rules", RULE_KEYS), ("pad_vias", PAD_VIA_KEYS), ("pours", POUR_KEYS)):
         if not isinstance(cfg[key], list):
             raise ConfigError(f"{key} must be an array")

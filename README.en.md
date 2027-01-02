@@ -1,5 +1,7 @@
 # KouRoute — routing and reviewing KiCad boards
 
+This integration branch also includes pending upstream PR #5 (differential pairs and length matching).
+
 [日本語](README.md) · [Command reference](docs/commands.en.md) · [Development and tests](docs/development.en.md) · [Credits and licenses](THIRD_PARTY.md)
 
 Mitsuhiro Yamazumi develops the `dev/all` fork based on [KouRoute 0.7.0 by Kouhei](https://github.com/kouhei1970/KouRoute/tree/fe06d8e1f7b2ee1f320a697cab5be3c50c1c5902). Use **KiCadRoutingTools (KRT)** to route a placed board. KouRoute checks each candidate against the original project rules and the limits you specify. On an already routed board, you can retain existing copper and reroute selected sections.

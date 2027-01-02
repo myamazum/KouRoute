@@ -164,6 +164,10 @@ In selected-net mode any final DRC error, including custom length violations, re
 
 Open the output board in KiCad. The example above produces `trial.kicad_pcb`. Without `-o`, the default is `YOUR_BOARD_routed.kicad_pcb`.
 
+### Differential pairs and length matching (upstream PR #5 preview)
+
+With `pairs` and `match` in a full routing configuration, the configured nets are routed first. The final saved board supplies the `equal` statistics in `_result.json`. Try `examples/demo_pairs.kicad_pcb` with `examples/demo_pairs.json`; see [settings](settings.md). Selected-net rerouting cannot be combined with these settings.
+
 ### Custom rules and part listing
 
 `route`, `place` and `drc` preflight any matching `.kicad_dru` for UTF-8, parentheses, version and rule structure. This does not evaluate constraint names or conditions; verify those in KiCad's custom rules editor.
@@ -394,11 +398,11 @@ Power and motor tracks 0.12 to 0.3 mm (the widths in `kouesc_hard.json`):
 - **Vias in pads**: with 0.1 mm tracks, Freerouting used none. KouRoute put 410 of its 740 vias in pads, KiCadRoutingTools 237 of 661. Such vias have to be filled and capped, so in this respect the Freerouting result is easier to manufacture.
 - With the wider tracks, Freerouting was stopped at a limit of 50 minutes.
 - By default, KiCadRoutingTools added a VBAT plane on inner layer 4 and ran a few signals on inner layer 1.
-- For boards that need differential pairs or length matching, KiCadRoutingTools is the better choice, because it can do both.
+- KRT and the built-in router use different settings for differential pairs.
 
 ## Limits
 
-- No differential pairs and no length matching. Route fast signals such as USB or camera lines by hand and keep them with `--keep-tracks`.
+- This integration branch includes pending upstream PR #5 for differential pairs and length matching. It does not calculate impedance; crowded boards may remain incomplete or fail length targets.
 - Current is not considered. Make high-current paths first, with zones or wide tracks.
 - No vias for heat or high current are added to large pads, such as those under ICs. Even with `via_in_pad`, such a pad may get no via at all. Place them in KiCad first and keep them with `--keep-tracks`, or add them afterwards.
 - `route` does not move parts. When open connections stop falling, moving parts in the crowded area helps more than running longer.

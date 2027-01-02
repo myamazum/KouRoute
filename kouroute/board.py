@@ -375,6 +375,7 @@ class Rules:
         r = ((pro.get("board") or {}).get("design_settings") or {}).get("rules") or {}
         self.edge, self.hole = float(r.get("min_copper_edge_clearance", 0.5)), float(r.get("min_hole_clearance", 0.25))
         self.h2h, self.min_clearance = float(r.get("min_hole_to_hole", 0.25)), float(r.get("min_clearance", 0.0))
+        self.min_width = float(r.get("min_track_width", 0.0))
         self.spokes = int(r.get("min_resolved_spokes", 2))
         ns = pro.get("net_settings") or {}
         self.classes = {c["name"]: c for c in ns.get("classes") or [] if "name" in c}
@@ -388,6 +389,13 @@ class Rules:
                     key=lambda c: (c.get("priority", 0), c["name"]))
         cl += [self.classes.get("Default", {}), {"track_width": 0.2, "clearance": 0.2, "via_diameter": 0.6, "via_drill": 0.3}]
         return [float(next(c[k] for c in cl if c.get(k) is not None)) for k in ("track_width", "clearance", "via_diameter", "via_drill")]
+
+    def pair(self, net):
+        """-> width, gap and gap between the vias of a differential pair, from its net class"""
+        names = [n for n in list(self.assigned.get(net, [])) + [c for p, c in self.patterns if self._match(net, p)] if n in self.classes and n != "Default"]
+        cl = sorted((self.classes[n] for n in set(names)), key=lambda c: (c.get("priority", 0), c["name"]))
+        cl += [self.classes.get("Default", {}), {"diff_pair_width": 0.2, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25}]
+        return [float(next(c[k] for c in cl if c.get(k))) for k in ("diff_pair_width", "diff_pair_gap", "diff_pair_via_gap")]
 
     @staticmethod
     def _match(net, pattern):

@@ -164,6 +164,10 @@ python3 kouroute route board.kicad_pcb -c settings.json --reroute-net /RX --rero
 
 KiCadで出力基板を開いて確認します。上の例では `trial.kicad_pcb`、`-o` を省略した場合は `入力基板名_routed.kicad_pcb` です。
 
+### 差動ペアと等長配線（上流PR #5の検証版）
+
+全体配線で `pairs` と `match` を設定すると、対象ネットを先に配線します。差動ペア長・差・並走率等は最終基板から計測し、`_result.json` の `equal` に記録します。試験用基板は `examples/demo_pairs.kicad_pcb`、設定は `examples/demo_pairs.json` です。詳細は[設定](settings.md)を参照してください。指定ネット再配線との併用は未対応です。
+
 ### カスタム設計ルールと部品一覧
 
 `route`、`place`、`drc` は対応する `.kicad_dru` があればUTF-8、括弧、バージョン、ルールの構造を事前検査します。制約や条件式の意味は検証しません。KiCadのカスタムルールエディタで確認してください。
@@ -384,11 +388,11 @@ python3 -m kouroute.reference BOARD.kicad_pcb --layer F.Cu --plane In1.Cu --refe
 - **パッドの中のビア**: 0.1mmの条件で、Freeroutingは1つも使いませんでした。KouRouteは740個のうち410個、KiCadRoutingToolsは661個のうち237個がパッドの中です。パッドの中のビアは、樹脂で埋めてふたをする加工が要るので、この点はFreeroutingの結果のほうが作りやすい基板です。
 - 太くした条件のFreeroutingは、50分で打ち切った結果です。
 - KiCadRoutingToolsは、標準の動きで、内層4にVBATの面を足し、内層1にも信号を少し通しました。
-- 差動ペアや長さ合わせが要る基板には、それができるKiCadRoutingToolsのほうが向いています。
+- KRTと内蔵ルータの差動ペア機能は設定形式が異なります。
 
 ## 限界
 
-- 差動ペアと長さ合わせはしません。USBやカメラなどの高速な線は、手で引いて `--keep-tracks` で残してください。
+- 上流の未マージPR #5を取り込んだ検証ブランチでは差動ペアと等長配線に対応します。インピーダンスの計算は行わず、混雑した基板では目標長や全接続を満たさないことがあります。
 - 電流は考えません。大きな電流の通り道は、先にゾーンや太い線で作ってください。
 - ICの下などの大きなパッドに、放熱や大きな電流のためのビアを足すことはしません。`via_in_pad` を使っても、ビアが1つも入らないことがあります。先にKiCadで打って `--keep-tracks` で残すか、あとから足してください。
 - `route` は部品の置き方を変えません。未接続が減らないときは、混んでいる所の部品を動かすほうが効きます。

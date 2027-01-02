@@ -21,6 +21,8 @@
  *   cost.bin    float32 [NL][NY][NX]  extra cost of a step onto this cell, on top of the layer cost (this file may be missing)
  *
  * A state is layer*NN + cell, with cell = row*NX + column.
+ *
+ * A differential pair is one net here: a search for the line in the middle, with both tracks checked at every step.
  */
 #include <math.h>
 #include <stdio.h>
@@ -50,9 +52,11 @@ static int greedy = 0;
 static int spread_history = 0;
 static long long expanded = 0;
 
-typedef struct { int n, necked, dead; int *c; } Term;   /* a terminal: cells of copper that are already joined */
+typedef struct { int n, necked, dead, lost; int *c; } Term;   /* a terminal: cells of copper that are already joined */
+typedef struct Pair Pair;
 typedef struct {
   int id, plane, nt, conflict, failed;
+  Pair *pair;                                       /* a differential pair, or NULL */
   double rho_t, rho_v, rho_n, hpwl;                 /* reach of this net's track / via / neck */
   unsigned char *neck;                              /* one bit per cell: too narrow for the track, but a neck fits */
   Term *t;
@@ -297,15 +301,18 @@ static int route_plane_net(Net *n) {                /* every terminal gets its o
   bj1 = 0; bj2 = NY - 1; bi1 = 0; bi2 = NX - 1;
   for (int t = 0; t < n->nt; t++) {
     int found; tokTg++;
-    if (!search(n, n->t[t].c, n->t[t].n, &n->t[t], &found)) { n->failed++; continue; }
+    if (!search(n, n->t[t].c, n->t[t].n, &n->t[t], &found)) { n->failed++; n->t[t].lost = 1; continue; }
     push(&n->vias, &n->nv, &n->vcap, found - L * NN); ov_add(found - L * NN);
     for (int s = st[found].par; s != -1; s = st[s].par) { push(&n->path, &n->np, &n->pcap, s); push(&n->seg, &n->ns, &n->scap, s); }
     push(&n->seg, &n->ns, &n->scap, -1);
   }
   return n->failed;
 }
+static int route_pair(Net *n);
 static int route_net(Net *n) {                      /* grow a tree: join the nearest open terminal each time */
   n->np = n->nv = n->ns = n->failed = 0; tokTree++; ntree = 0; tokOV++;
+  if (n->pair) return route_pair(n);
+  for (int t = 0; t < n->nt; t++) n->t[t].lost = 0;
   if (n->plane) return route_plane_net(n);
   char *done = xcalloc((size_t)n->nt, 1);
   for (int k = 0; k < n->t[0].n; k++) tree_add(n->t[0].c[k]);
@@ -329,7 +336,7 @@ static int route_net(Net *n) {                      /* grow a tree: join the nea
       if (i < bi1) bi1 = i;
       if (i > bi2) bi2 = i;
     }
-    if (!search(n, tree, ntree, T, &found)) n->failed++;
+    if (!search(n, tree, ntree, T, &found)) { n->failed++; T->lost = n->t[0].lost = 1; }
     else {
       int prev = -1;
       for (int s = found; s != -1; prev = s, s = st[s].par) {
@@ -342,6 +349,311 @@ static int route_net(Net *n) {                      /* grow a tree: join the nea
     for (int k = 0; k < T->n; k++) tree_add(T->c[k]);
   }
   free(done); return n->failed;
+}
+
+/* ---------- differential pairs ---------- */
+/* Lengths and places are in cells here; the middle of a cell has whole numbers.  The line in the middle of the pair runs
+ * on a coarser lattice, so that the inner track still has room between two bends of 45 degrees. */
+typedef struct { double x[2], y[2]; int layers[2]; } Port;      /* a pad of each net, side by side */
+typedef struct { int n; Port *p; } Part;                        /* the ports of one part: any of them will do */
+typedef struct { float cost; int state, port; signed char shape[2]; } Lead;  /* from the pads to where the pair starts; shape -1: left open */
+struct Pair {
+  int ids[2], layers, nparts, nedges, step, open; double s, sv, ox, oy;  /* distance of the two tracks, of the two vias; corner of the lattice */
+  Part *part; int *edge; Disk apart;
+  double *out; int no, ocap;                        /* kind, layer, number of points, x, y, ... */
+};
+#define TURN 2.0f                                   /* cells: cost of a bend, and of leaving an end to the other search (mm) */
+#define OPEN_END 7.0
+#define PAIR_VIA 3.0
+#define OPEN_ROOM 1.5                               /* an open end stays this far from the pads: tracks have to cross there */
+static const int PX[8] = {1, 1, 0, -1, -1, -1, 0, 1}, PY[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+static State *ps; static int *glead, *gmark, tokP, tokG, LX, LY, *own[2], tokOwn; static long pcap;
+static Lead *leads[2]; static int nlead[2], lcap[2];
+
+static double unit(int d) { return d & 1 ? 0.70710678118654752 : 1.0; }
+/* from the middle line to track k, for a pair heading to d; side 0: the first net is at +90 degrees */
+static void offset(int d, int side, int k, double r, double *x, double *y) {
+  double f = (k == side ? r : -r) * unit(d); *x = -PY[d] * f; *y = PX[d] * f;
+}
+static int spot(Net *n, int k, int l, double x, double y, int *occ, float *h) {   /* may track k have its middle here? */
+  int i1 = (int)floor(x + 1e-6), i2 = (int)ceil(x - 1e-6), j1 = (int)floor(y + 1e-6), j2 = (int)ceil(y - 1e-6), ok = 1, blk;
+  if (i1 < 0 || j1 < 0 || i2 >= NX || j2 >= NY) return 0;
+  n->id = n->pair->ids[k];
+  for (int j = j1; j <= j2 && ok; j++)
+    for (int i = i1; i <= i2 && ok; i++) {
+      int q = j * NX + i, o = track_occ(n, l, q, &blk);
+      if (blk || own[1 - k][(size_t)l * NN + q] == tokOwn) ok = 0;
+      if (o > *occ) *occ = o;
+    }
+  n->id = n->pair->ids[0]; *h += hist[(size_t)l * NN + j1 * NX + i1];
+  return ok;
+}
+static int line(Net *n, int k, int l, double x1, double y1, double x2, double y2, int *occ, float *h) {
+  int m = (int)ceil(hypot(x2 - x1, y2 - y1)); float sum = 0; if (m < 1) m = 1;
+  for (int t = 0; t <= m; t++) if (!spot(n, k, l, x1 + (x2 - x1) * t / m, y1 + (y2 - y1) * t / m, occ, &sum)) return 0;
+  *h += sum / (float)(m + 1); return 1;
+}
+static double pt_seg(const double *p, const double *a, const double *b) {
+  double dx = b[0] - a[0], dy = b[1] - a[1], ll = dx * dx + dy * dy, t = ll > 0 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ll : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t; return hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+static double turn_of(const double *a, const double *b, const double *c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
+static double seg_seg(const double *a, const double *b, const double *c, const double *d) {
+  if (turn_of(a, b, c) * turn_of(a, b, d) < 0 && turn_of(c, d, a) * turn_of(c, d, b) < 0) return 0;
+  return fmin(fmin(pt_seg(a, c, d), pt_seg(b, c, d)), fmin(pt_seg(c, a, b), pt_seg(d, a, b)));
+}
+/* from a pad to the start of track k: one piece along an axis and one diagonal, in either order.  q: 3 points */
+static void bend(const Port *p, int k, double x, double y, int shape, double q[3][2]) {
+  double dx = x - p->x[k], dy = y - p->y[k], m = fmin(fabs(dx), fabs(dy)), ex = copysign(m, dx), ey = copysign(m, dy);
+  q[0][0] = p->x[k]; q[0][1] = p->y[k]; q[2][0] = x; q[2][1] = y;
+  q[1][0] = shape ? x - ex : p->x[k] + ex; q[1][1] = shape ? y - ey : p->y[k] + ey;
+}
+static int node(int l, int b, int a, int d, int side) { return (((l * LY + b) * LX + a) * 8 + d) * 2 + side; }
+
+/* All ways to leave the pads of a part as a pair.  With back set, they are ways to arrive there. */
+static void find_leads(Net *n, int which, const Part *T, int back) {
+  Pair *P = n->pair; double h = P->step; nlead[which] = 0; if (back) tokG++;
+  for (int c = 0; c < T->n; c++) {
+    const Port *p = &T->p[c];
+    double D = hypot(p->x[0] - p->x[1], p->y[0] - p->y[1]), mx = (p->x[0] + p->x[1]) / 2, my = (p->y[0] + p->y[1]) / 2;
+    double R = fmax(2.5 / G, D / 2 + 1.5 / G), least = fmin(P->s, D) - 1e-6;
+    for (int l = 0; l < L; l++) {
+      if (!(P->layers >> l & 1)) continue;
+      int reach = p->layers[0] >> l & p->layers[1] >> l & 1;
+      if (!reach && p->layers[0] & p->layers[1] & P->layers) continue;      /* stay on the side of the pads, left open or not */
+      for (int b = (int)fmax(0, ceil((my - R - P->oy) / h)); b < LY && b * h + P->oy <= my + R; b++)
+        for (int a = (int)fmax(0, ceil((mx - R - P->ox) / h)); a < LX && a * h + P->ox <= mx + R; a++) {
+          double cx = a * h + P->ox, cy = b * h + P->oy;
+          if (hypot(cx - mx, cy - my) > R) continue;
+          for (int d = 0; d < 8; d++)
+            for (int side = 0; side < 2; side++) {
+              double e[2][2], q[2][2][3][2], len[2]; int occ = 0, fine[2][2], o[2][2]; float hh[2][2] = {{0}}, h0 = 0;
+              for (int k = 0; k < 2; k++) { offset(d, side, k, P->s / 2, &e[k][0], &e[k][1]); e[k][0] += cx; e[k][1] += cy; }
+              if (!spot(n, 0, l, e[0][0], e[0][1], &occ, &h0) || !spot(n, 1, l, e[1][0], e[1][1], &occ, &h0)) continue;
+              Lead best = {(float)((OPEN_END / G + 1.5 * hypot(cx - mx, cy - my)) * (1 + pf * occ)), 0, c, {-1, -1}};
+              for (int k = 0; k < 2 && reach; k++) {
+                double dx = fabs(e[k][0] - p->x[k]), dy = fabs(e[k][1] - p->y[k]); len[k] = fabs(dx - dy) + 1.41421356 * fmin(dx, dy);
+                for (int s = 0; s < 2; s++) {
+                  bend(p, k, e[k][0], e[k][1], s, q[k][s]); o[k][s] = occ;
+                  double *z = q[k][s][1], *w = q[k][s][2]; if (hypot(w[0] - z[0], w[1] - z[1]) < 1e-6) z = q[k][s][0];
+                  double vx = w[0] - z[0], vy = w[1] - z[1], m = hypot(vx, vy);
+                  fine[k][s] = (m < 1e-6 || (vx * PX[d] + vy * PY[d]) * unit(d) / m > 0.7)          /* no sharp corner */
+                    && line(n, k, l, q[k][s][0][0], q[k][s][0][1], q[k][s][1][0], q[k][s][1][1], &o[k][s], &hh[k][s])
+                    && line(n, k, l, q[k][s][1][0], q[k][s][1][1], q[k][s][2][0], q[k][s][2][1], &o[k][s], &hh[k][s]);
+                }
+              }
+              for (int s = 0; s < 4 && reach; s++) {
+                int s0 = s & 1, s1 = s >> 1; if (!fine[0][s0] || !fine[1][s1]) continue;
+                double near = 1e9; int oo = o[0][s0] > o[1][s1] ? o[0][s0] : o[1][s1];
+                for (int u = 0; u < 2; u++) for (int v = 0; v < 2; v++) near = fmin(near, seg_seg(q[0][s0][u], q[0][s0][u + 1], q[1][s1][v], q[1][s1][v + 1]));
+                if (near < least) continue;
+                float cost = (float)((0.75 * (len[0] + len[1]) + 3 * fabs(len[0] - len[1])) * (LBASE[l] + 0.25 * (hh[0][s0] + hh[1][s1])) * (1 + pf * oo));
+                if (cost < best.cost) { best.cost = cost; best.shape[0] = (signed char)s0; best.shape[1] = (signed char)s1; }
+              }
+              if (best.shape[0] < 0 && hypot(cx - mx, cy - my) * G < OPEN_ROOM) continue;
+              best.state = back ? node(l, b, a, (d + 4) & 7, 1 - side) : node(l, b, a, d, side);
+              if (back && gmark[best.state] == tokG) {
+                Lead *old = &leads[which][glead[best.state]]; if (best.cost < old->cost) *old = best;
+                continue;
+              }
+              if (nlead[which] >= lcap[which]) {
+                lcap[which] = lcap[which] ? 2 * lcap[which] : 4096;
+                leads[which] = realloc(leads[which], sizeof(Lead) * (size_t)lcap[which]); if (!leads[which]) die("out of memory");
+              }
+              if (back) { gmark[best.state] = tokG; glead[best.state] = nlead[which]; }
+              leads[which][nlead[which]++] = best;
+            }
+        }
+    }
+  }
+}
+static inline void prelax(int ns, float ng, float h, int from) {
+  if (ps[ns].closed == tokP) return;
+  if (ps[ns].seen != tokP || ng < ps[ns].g) { ps[ns].seen = tokP; ps[ns].g = ng; ps[ns].par = from; hpush(ng + h, ns); }
+}
+/* A change of layers: the tracks spread to the distance of the vias, and close up again behind them.  -> steps on each side */
+static int spread(const Pair *P, int d, double *fan) { *fan = (P->sv - P->s) / 2; return (int)ceil((*fan + 1) * unit(d) / P->step); }
+static int near_cell(const Pair *P, int s) {
+  int q = s / 16 % (LY * LX); return (q / LX * P->step + (int)P->oy) * NX + q % LX * P->step + (int)P->ox;
+}
+static float pair_base;                             /* least cost of a step for this pair, and a little more: much faster, hardly longer */
+static int pair_astar(Net *n, int *found) {
+  Pair *P = n->pair; int h = P->step, goal = L * LY * LX * 16; long cnt = 0;
+  tokP++; hn = 0; bj1 = bi1 = 1 << 30; bj2 = bi2 = -1; pair_base = 1e9f;
+  for (int l = 0; l < L; l++) if (P->layers >> l & 1 && LBASE[l] < pair_base) pair_base = (float)LBASE[l];
+  pair_base *= 1.15f;
+  for (int k = 0; k < nlead[1]; k++) {
+    int c = near_cell(P, leads[1][k].state), j = c / NX, i = c % NX;
+    if (j < bj1) bj1 = j;
+    if (j > bj2) bj2 = j;
+    if (i < bi1) bi1 = i;
+    if (i > bi2) bi2 = i;
+  }
+  for (int k = 0; k < nlead[0]; k++) {
+    prelax(leads[0][k].state, leads[0][k].cost, pair_base * heur(near_cell(P, leads[0][k].state)), -2 - k);
+  }
+  while (hn > 0) {
+    int s = hpop().s; if (ps[s].closed == tokP) continue;
+    ps[s].closed = tokP; expanded++;
+    if (++cnt > max_expand) return 0;
+    if (s == goal) { *found = ps[s].par; return 1; }
+    int side = s & 1, d = s >> 1 & 7, q = s / 16, l = q / (LY * LX), b = q / LX % LY, a = q % LX, par = ps[s].par; float g = ps[s].g;
+    double cx = a * h + P->ox, cy = b * h + P->oy;
+    if (gmark[s] == tokG) prelax(goal, g + leads[1][glead[s]].cost, 0, s);
+    int straight = par < 0 || par / 16 / (LY * LX) != l;            /* right behind the pads or the vias */
+    for (int t = straight ? 0 : -1; t <= (straight ? 0 : 1); t++) {
+      int nd = (d + t) & 7, a2 = a + PX[nd], b2 = b + PY[nd]; if (a2 < 0 || b2 < 0 || a2 >= LX || b2 >= LY) continue;
+      int ns = node(l, b2, a2, nd, side), occ = 0, ok = 1; if (ps[ns].closed == tokP) continue;
+      float hs = 0;
+      for (int k = 0; k < 2 && ok; k++) {
+        double x, y, u, v; offset(nd, side, k, P->s / 2, &x, &y);
+        if (t) {                                    /* the corner of this track */
+          offset(d, side, k, P->s / 2, &u, &v); double m = 1.70710678;
+          ok = spot(n, k, l, cx + (x + u) / m, cy + (y + v) / m, &occ, &hs); hs = 0;
+        }
+        ok = ok && line(n, k, l, cx + x, cy + y, cx + h * PX[nd] + x, cy + h * PY[nd] + y, &occ, &hs);
+      }
+      if (!ok || (greedy && occ > 0)) continue;
+      prelax(ns, g + (float)(h / unit(nd) * (LBASE[l] + hs / 2) * (1 + pf * occ)) + (t ? TURN : 0), pair_base * heur(near_cell(P, ns)), s);
+    }
+    double fan, ux = PX[d] * unit(d), uy = PY[d] * unit(d); int st2 = spread(P, d, &fan), am = a + st2 * PX[d], bm = b + st2 * PY[d];
+    int a2 = am + st2 * PX[d], b2 = bm + st2 * PY[d]; if (a2 < 0 || b2 < 0 || a2 >= LX || b2 >= LY) continue;
+    for (int nl = -1, ok = 1, occ = 0; nl < L && ok; nl++) {        /* first this side of the vias, then every other layer */
+      int lay = nl < 0 ? l : nl, blk, o2 = occ; float hs = 0; if (nl == l || !(P->layers >> lay & 1)) continue;
+      int good = 1;
+      for (int k = 0; k < 2 && good; k++) {
+        double x, y, u, v; offset(d, side, k, P->s / 2, &x, &y); offset(d, side, k, P->sv / 2, &u, &v);
+        int sg = nl < 0 ? 1 : -1; double mx = am * h + P->ox, my = bm * h + P->oy;
+        double x0 = (nl < 0 ? cx : 2 * mx - cx) + x, y0 = (nl < 0 ? cy : 2 * my - cy) + y, xm = mx + u, ym = my + v;
+        double xs = mx + x - sg * fan * ux, ys = my + y - sg * fan * uy;
+        if (good && nl < 0)
+          for (int e = 0; e < 4 && good; e++) {
+            int i = (int)(e & 1 ? ceil(xm - 1e-6) : floor(xm + 1e-6)), j = (int)(e & 2 ? ceil(ym - 1e-6) : floor(ym + 1e-6)), o3;
+            if (i < 0 || j < 0 || i >= NX || j >= NY) { good = 0; break; }
+            n->id = P->ids[k]; o3 = via_occ(n, j * NX + i, &blk); n->id = P->ids[0]; if (blk) good = 0;
+            for (int z = 0; z < L; z++) if (own[1 - k][(size_t)z * NN + j * NX + i] == tokOwn) good = 0;
+            if (o3 > o2) o2 = o3;
+          }
+        good = good && line(n, k, lay, x0, y0, xs, ys, &o2, &hs) && line(n, k, lay, xs, ys, xm, ym, &o2, &hs);
+      }
+      if (nl < 0) { ok = good; occ = o2; continue; }
+      if (!good || (greedy && o2 > 0)) continue;
+      prelax(node(nl, b2, a2, d, side), g + (float)((2 * st2 * h / unit(d) * (LBASE[l] + hs / 2) + PAIR_VIA / G) * (1 + pf * o2)), pair_base * heur(near_cell(P, node(nl, b2, a2, d, side))), s);
+    }
+  }
+  return 0;
+}
+static void put(Pair *P, double v) {
+  if (P->no >= P->ocap) { P->ocap = P->ocap ? 2 * P->ocap : 256; P->out = realloc(P->out, sizeof(double) * (size_t)P->ocap); if (!P->out) die("out of memory"); }
+  P->out[P->no++] = v;
+}
+static void paint(Net *n, int k, int l, double x1, double y1, double x2, double y2) {  /* cells that a finished track uses */
+  int m = (int)ceil(hypot(x2 - x1, y2 - y1)); if (m < 1) m = 1;
+  for (int t = 0; t <= m; t++) {
+    int c = (int)floor(y1 + (y2 - y1) * t / m + 0.5) * NX + (int)floor(x1 + (x2 - x1) * t / m + 0.5); const Disk *D = &n->pair->apart;
+    push(&n->path, &n->np, &n->pcap, l * NN + c);
+    for (int e = 0; e < D->n; e++) {
+      int j = c / NX + D->dy[e], i = c % NX + D->dx[e]; if (j >= 0 && j < NY && i >= 0 && i < NX) own[k][(size_t)l * NN + j * NX + i] = tokOwn;
+    }
+  }
+}
+static void piece(Net *n, int k, int l, int np, double q[][2]) {    /* a track that belongs to one net only */
+  put(n->pair, 'A' + k); put(n->pair, l); put(n->pair, np);
+  for (int t = 0; t < np; t++) { put(n->pair, q[t][0]); put(n->pair, q[t][1]); if (t) paint(n, k, l, q[t - 1][0], q[t - 1][1], q[t][0], q[t][1]); }
+}
+static void lead_out(Net *n, const Part *T, const Lead *e, int d, int side, double x, double y, int l) {
+  for (int k = 0; k < 2; k++) {
+    double u, v, q[3][2]; if (e->shape[k] < 0) { if (!k) n->pair->open++; continue; }
+    offset(d, side, k, n->pair->s / 2, &u, &v); bend(&T->p[e->port], k, x + u, y + v, e->shape[k], q); piece(n, k, l, 3, q);
+  }
+}
+/* out: 'R' port port (a way from one part to the next; -1: that end is open), 'C' middle line, 'A' and 'B' tracks of one net, 'W' two vias */
+static int route_pair(Net *n) {
+  Pair *P = n->pair; double h = P->step; P->no = P->open = 0; tokOwn++;
+  LX = (NX - 1) / P->step; LY = (NY - 1) / P->step;
+  if (LX < 1 || LY < 1) die("the board is too small for a pair");
+  long need = (long)L * LX * LY * 16 + 1;
+  if (need > 2000000000L) die("grid too large for a pair; use a coarser grid_mm");
+  if (need > pcap) {
+    free(ps); free(glead); free(gmark); pcap = need;
+    ps = xcalloc((size_t)need, sizeof *ps); glead = xcalloc((size_t)need, sizeof(int)); gmark = xcalloc((size_t)need, sizeof(int));
+  }
+  for (int e = 0; e < P->nedges; e++) {
+    const Part *A = &P->part[P->edge[2 * e]], *B = &P->part[P->edge[2 * e + 1]]; int s;
+    /* the lattice lies so that the pair can leave the first pads on both sides alike */
+    P->ox = fmod((A->p[0].x[0] + A->p[0].x[1]) / 2, h); P->oy = fmod((A->p[0].y[0] + A->p[0].y[1]) / 2, h);
+    find_leads(n, 0, A, 0); find_leads(n, 1, B, 1);
+    if (!pair_astar(n, &s)) { n->failed++; continue; }
+    int *way = NULL, nw = 0, cap = 0; const Lead *last = &leads[1][glead[s]];
+    for (; s >= 0; s = ps[s].par) push(&way, &nw, &cap, s);
+    const Lead *first = &leads[0][-2 - s];
+    put(P, 'R'); put(P, 2); put(P, 1); put(P, first->shape[0] < 0 ? -1 : first->port); put(P, last->shape[0] < 0 ? -1 : last->port);
+    for (int t = nw - 1, from = nw - 1; t >= 0; t--) {
+      int q = way[t] / 16, l = q / (LY * LX), d = way[t] >> 1 & 7, side = way[t] & 1; double x = q % LX * h + P->ox, y = q / LX % LY * h + P->oy;
+      if (t == nw - 1) lead_out(n, A, first, d, side, x, y, l);
+      if (t < from) {
+        double u, v, a = way[t + 1] / 16 % LX * h + P->ox, b = way[t + 1] / 16 / LX % LY * h + P->oy;
+        for (int k = 0; k < 2; k++) { offset(d, side, k, P->s / 2, &u, &v); paint(n, k, l, a + u, b + v, x + u, y + v); }
+      }
+      int via = t && way[t - 1] / 16 / (LY * LX) != l;
+      if (t == 0 || via) {                          /* the end of a stretch on one layer */
+        put(P, 'C' + 256 * side); put(P, l); put(P, from - t + 1);
+        for (int z = from; z >= t; z--) { put(P, way[z] / 16 % LX * h + P->ox); put(P, way[z] / 16 / LX % LY * h + P->oy); }
+      }
+      if (via) {
+        int l2 = way[t - 1] / 16 / (LY * LX); double fan, ux = PX[d] * unit(d), uy = PY[d] * unit(d), w[2][2]; int st2 = spread(P, d, &fan);
+        double xm = x + st2 * h * PX[d], ym = y + st2 * h * PY[d];
+        for (int k = 0; k < 2; k++) {
+          double a, b, u, v; offset(d, side, k, P->s / 2, &a, &b); offset(d, side, k, P->sv / 2, &u, &v); w[k][0] = xm + u; w[k][1] = ym + v;
+          double in[3][2] = {{x + a, y + b}, {xm + a - fan * ux, ym + b - fan * uy}, {xm + u, ym + v}};
+          double to[3][2] = {{xm + u, ym + v}, {xm + a + fan * ux, ym + b + fan * uy}, {2 * xm - x + a, 2 * ym - y + b}};
+          piece(n, k, l, 3, in); piece(n, k, l2, 3, to);
+          push(&n->vias, &n->nv, &n->vcap, (int)floor(w[k][1] + 0.5) * NX + (int)floor(w[k][0] + 0.5));
+          for (int z = 0; z < L; z++) stamp_disk(tocc, own[k], tokOwn, z, n->vias[n->nv - 1], &nd[n - nets].vt, 0);
+        }
+        put(P, 'W'); put(P, l); put(P, 2); for (int k = 0; k < 2; k++) { put(P, w[k][0]); put(P, w[k][1]); }
+        from = t - 1;
+      }
+      if (t == 0) lead_out(n, B, last, (d + 4) & 7, 1 - side, x, y, l);
+    }
+    free(way);
+  }
+  return n->failed;
+}
+/* PAIR idP idN rho_t rho_v distance via_distance layers nparts nedges        (distances in mm; layers: one bit for each)
+ *   S nports  xP yP layersP xN yN layersN ...                                (nparts lines; mm from the corner of the grid)
+ *   E part part ...                                                          (one line: the parts to join, two and two) */
+static void read_pair(FILE *f, Net *n) {
+  Pair *P = n->pair = xcalloc(1, sizeof *P);
+  if (fscanf(f, " PAIR %d %d %lf %lf %lf %lf %d %d %d", &P->ids[0], &P->ids[1], &n->rho_t, &n->rho_v, &P->s, &P->sv, &P->layers, &P->nparts, &P->nedges) != 9
+      || P->nparts < 2 || P->nedges < 1 || P->s <= 0) die("nets.txt: bad PAIR line");
+  n->id = P->ids[0]; n->rho_n = n->rho_t; P->apart = mkdisk(P->s - G); P->s /= G; P->sv = fmax(P->sv / G, P->s);
+  P->step = (int)ceil(0.4143 * P->s); P->part = xcalloc((size_t)P->nparts, sizeof(Part)); P->edge = xcalloc((size_t)P->nedges * 2, sizeof(int));
+  double x1 = 1e9, x2 = -1e9, y1 = 1e9, y2 = -1e9;
+  for (int t = 0; t < P->nparts; t++) {
+    Part *T = &P->part[t]; if (fscanf(f, " S %d", &T->n) != 1 || T->n < 1) die("nets.txt: bad S line");
+    T->p = xcalloc((size_t)T->n, sizeof(Port));
+    for (int c = 0; c < T->n; c++)
+      for (int k = 0; k < 2; k++) {
+        double x, y; if (fscanf(f, "%lf %lf %d", &x, &y, &T->p[c].layers[k]) != 3) die("nets.txt: bad port");
+        T->p[c].x[k] = x = x / G - 0.5; T->p[c].y[k] = y = y / G - 0.5;
+        x1 = fmin(x1, x); x2 = fmax(x2, x); y1 = fmin(y1, y); y2 = fmax(y2, y);
+      }
+  }
+  if (fscanf(f, " E") != 0) die("nets.txt: bad E line");
+  for (int e = 0; e < 2 * P->nedges; e++) if (fscanf(f, "%d", &P->edge[e]) != 1 || P->edge[e] < 0 || P->edge[e] >= P->nparts) die("nets.txt: bad E line");
+  n->hpwl = (x2 - x1) + (y2 - y1);
+}
+/* "PAIR idP idN conflicts failed open", then the pieces in the order of route_pair(), in mm */
+static void write_pair(FILE *o, const Net *n) {
+  const Pair *P = n->pair; fprintf(o, "PAIR %d %d %d %d %d\n", P->ids[0], P->ids[1], n->conflict, n->failed, P->open);
+  for (int k = 0; k < P->no;) {
+    int kind = (int)P->out[k], l = (int)P->out[k + 1], m = (int)P->out[k + 2]; k += 3;
+    if (kind == 'R') { fprintf(o, "R %d %d\n", (int)P->out[k], (int)P->out[k + 1]); k += 2; continue; }
+    fprintf(o, "%c %d", kind & 255, l); if ((kind & 255) == 'C') fprintf(o, " %d", kind >> 8);
+    for (int t = 0; t < 2 * m; t++) fprintf(o, " %.6f", (P->out[k++] + 0.5) * G);
+    fprintf(o, "\n");
+  }
 }
 
 /* ---------- negotiation ---------- */
@@ -373,7 +685,7 @@ static void add_history(const Net *n) {
     if (via_occ(n, n->vias[k], &blk) > L)
       for (int l = 0; l < L; l++) record_history(l * NN + n->vias[k], spread_history ? hf * 3 : hf);
 }
-static int n_dead(const Net *n) { int c = 0; for (int t = 0; t < n->nt; t++) c += n->t[t].dead; return c; }
+static int n_dead(const Net *n) { int c = n->pair ? n->failed : 0; for (int t = 0; t < n->nt; t++) c += n->t[t].dead; return c; }
 static int by_size(const void *a, const void *b) {  /* small nets first; planes have size -1 */
   const Net *x = *(Net *const *)a, *y = *(Net *const *)b;
   if (x->hpwl != y->hpwl) return (x->hpwl > y->hpwl) - (x->hpwl < y->hpwl);
@@ -402,23 +714,35 @@ static void read_cost(const char *dir, size_t all) {
   for (size_t k = 0; k < all; k++) if (!(hist[k] >= 0)) die("cost.bin: costs must not be negative");
   fclose(f);
 }
+static void reaches(Net *n) {
+  NetDisks *D = &nd[n - nets]; double et = n->rho_t - RQT, ev = n->rho_v - RQV, en = n->rho_n - RQT;
+  D->tt = mkdisk(n->rho_t + RQT + MG); D->tv = mkdisk(n->rho_t + RQV + MG);
+  D->vt = mkdisk(n->rho_v + RQT + MG); D->vv = mkdisk(n->rho_v + RQV + MG);
+  D->nt = mkdisk(n->rho_n + RQT + MG); D->nv = mkdisk(n->rho_n + RQV + MG); D->en = mkdisk(en > 0.02 ? en + G / 2 : 0);
+  D->et = mkdisk(et > 0.02 ? et + G / 2 : 0); D->ev = mkdisk(ev > 0.02 ? ev + G / 2 : 0);
+}
 /* nets.txt:
  *   KOUROUTE 2
  *   NX NY NL  G MG RQT RQV VIA_SPACING  NNETS
  *   layer cost * NL
  *   NET id plane rho_t rho_v rho_n nterms           (plane: 0, or 1..8 = number in planes.bin; no rho_n in KOUROUTE 1)
- *   T ncells  layer row col  layer row col ...      (nterms lines)      */
+ *   T ncells  layer row col  layer row col ...      (nterms lines)
+ * KOUROUTE 3 has one more number at the end of the second line: how many pairs follow after the nets, see read_pair() */
 static void read_problem(const char *dir) {
-  FILE *f = open_in(dir, "nets.txt", "r"); int ver;
-  if (fscanf(f, " KOUROUTE %d", &ver) != 1 || ver < 1 || ver > 2) die("nets.txt: not a KOUROUTE 1 or 2 file");
+  FILE *f = open_in(dir, "nets.txt", "r"); int ver, pairs = 0;
+  if (fscanf(f, " KOUROUTE %d", &ver) != 1 || ver < 1 || ver > 3) die("nets.txt: not a KOUROUTE 1, 2 or 3 file");
   if (fscanf(f, "%d %d %d %lf %lf %lf %lf %lf %d", &NX, &NY, &L, &G, &MG, &RQT, &RQV, &VIA_SPACING, &NNETS) != 9) die("nets.txt: bad header");
+  if (ver > 2 && (fscanf(f, "%d", &pairs) != 1 || pairs < 0)) die("nets.txt: bad header");
   if (L < 1 || L > MAXL || NX < 1 || NY < 1 || NNETS < 0) die("nets.txt: size out of range");
   if ((double)(L + 1) * NX * NY > 2e9) die("grid too large; use a coarser grid_mm");
   NN = NX * NY;
   for (int l = 0; l < L; l++) if (fscanf(f, "%lf", &LBASE[l]) != 1) die("nets.txt: bad layer cost");
+  NNETS += pairs;
   nets = xcalloc((size_t)NNETS, sizeof(Net)); nd = xcalloc((size_t)NNETS, sizeof(NetDisks));
   for (int k = 0; k < NNETS; k++) {
-    Net *n = &nets[k]; double x1 = 1e9, x2 = -1e9, y1 = 1e9, y2 = -1e9;
+    Net *n = &nets[k];
+    if (k >= NNETS - pairs) { read_pair(f, n); reaches(n); continue; }
+    double x1 = 1e9, x2 = -1e9, y1 = 1e9, y2 = -1e9;
     int ok = fscanf(f, " NET %d %d %lf %lf", &n->id, &n->plane, &n->rho_t, &n->rho_v) == 4; n->rho_n = n->rho_t;
     if (ok && ver > 1) ok = fscanf(f, "%lf", &n->rho_n) == 1;
     if (!ok || fscanf(f, "%d", &n->nt) != 1 || n->nt < 1 || n->plane < 0 || n->plane > 8) die("nets.txt: bad NET line");
@@ -437,11 +761,7 @@ static void read_problem(const char *dir) {
       }
     }
     n->hpwl = n->plane ? -1 : (x2 - x1) + (y2 - y1);
-    NetDisks *D = &nd[k]; double et = n->rho_t - RQT, ev = n->rho_v - RQV, en = n->rho_n - RQT;
-    D->tt = mkdisk(n->rho_t + RQT + MG); D->tv = mkdisk(n->rho_t + RQV + MG);
-    D->vt = mkdisk(n->rho_v + RQT + MG); D->vv = mkdisk(n->rho_v + RQV + MG);
-    D->nt = mkdisk(n->rho_n + RQT + MG); D->nv = mkdisk(n->rho_n + RQV + MG); D->en = mkdisk(en > 0.02 ? en + G / 2 : 0);
-    D->et = mkdisk(et > 0.02 ? et + G / 2 : 0); D->ev = mkdisk(ev > 0.02 ? ev + G / 2 : 0);
+    reaches(n);
   }
   fclose(f);
   size_t all = (size_t)L * NN;
@@ -451,11 +771,14 @@ static void read_problem(const char *dir) {
   read_grid(dir, "vblock.bin", vblock, 1, (size_t)NN);
   read_grid(dir, "planes.bin", planes, 1, (size_t)NN);
 }
-/* routes: "NET id conflicts failed", then "V row col" (vias of plane nets), "P layer row col ..." (polylines) and "N ..." (necks) */
+/* routes: "NET id conflicts failed", then "V row col" (vias of plane nets), "P layer row col ..." (polylines) and "N ..." (necks);
+ * "F layer row col" is a cell of a terminal that was not reached, or of the one that the search began from */
 static void write_routes(const char *path) {
   FILE *o = fopen(path, "w"); if (!o) die("cannot write the routes file");
   for (int k = 0; k < NNETS; k++) {
-    Net *n = &nets[k]; int start = 1, kind = 0; fprintf(o, "NET %d %d %d\n", n->id, n->conflict, n->failed);
+    Net *n = &nets[k]; int start = 1, kind = 0; if (n->pair) { write_pair(o, n); continue; }
+    fprintf(o, "NET %d %d %d\n", n->id, n->conflict, n->failed);
+    for (int t = 0; t < n->nt; t++) if (n->t[t].lost) fprintf(o, "F %d %d %d\n", n->t[t].c[0] / NN, n->t[t].c[0] % NN / NX, n->t[t].c[0] % NN % NX);
     if (n->plane) for (int q = 0; q < n->nv; q++) fprintf(o, "V %d %d\n", n->vias[q] / NX, n->vias[q] % NX);
     for (int q = 0; q < n->ns; q++) {
       int s = n->seg[q]; if (s == -1) { fprintf(o, "\n"); start = 1; continue; }
@@ -517,6 +840,7 @@ int main(int argc, char **argv) {
   read_cost(argv[1], all);
   markT = xcalloc(all, sizeof(int)); markV = xcalloc(all, sizeof(int)); tgt = xcalloc(all, sizeof(int)); tmark = xcalloc(all, sizeof(int));
   st = xcalloc(ext, sizeof *st);
+  for (int k = 0; k < 2 && nets[NNETS ? NNETS - 1 : 0].pair; k++) own[k] = xcalloc(all, sizeof(int));
   ovmark = xcalloc((size_t)NN, sizeof(int)); ovexact = xcalloc((size_t)NN, sizeof(int)); ovdisk = mkdisk(VIA_SPACING);
 
   /* a terminal whose every cell is blocked (very fine pitch) may at least use cells nobody else owns */

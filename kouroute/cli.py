@@ -1,6 +1,7 @@
 """Command line."""
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -109,7 +110,8 @@ def cmd_route(a):
     src = Path(os.path.abspath(a.board))
     out, work = route_paths(src, a.output, a.work)
     try:
-        from . import padvias, respoke
+        from . import padvias, pairs, respoke, geometry as G
+        from .tune import Lengths
         from .spokes import starved
         from .export_grid import export
     except ImportError as exc:
@@ -167,15 +169,51 @@ def cmd_route(a):
     print("  open connections %d, errors before routing %d" % (base["unconnected"], base["routing_errors"] + base["other_errors"]))
     best, radius, history, thin = None, float(cfg["ripup_mm"]), [], set()
 
-    def attempt(board, name, retry, keep, reserved=(), limit=(r["time_limit_s"], r["patience"])):
+    def negotiate(name, limit, via_cost=r["via_cost"], iterations=r["iterations"]):
+        args = [pfr, w(name + "_grid"), w(name + "_routes.txt"), "--iters", iterations, "--time", limit[0], "--patience", limit[1], "--pf", r["pf_start"],
+                "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", via_cost,
+                "--max-expand", r["max_expand"], "--neck", cfg["neck_mm"], "--conflicts", w(name + "_conflicts.txt")]
+        run_pfr(args + ["--greedy"] * bool(r["greedy"]) + ["--reroute-all"] * bool(r["reroute_all"]), w(name + "_pfr.log"), a.verbose)
+
+    def side_by_side(board, todo, rules, turn, guard):
+        """Route differential pairs.  -> those that found no way"""
+        name = "pairs%d" % turn
+        info = export(board, w(name + "_grid"), cfg, only=set(), pairs=todo, guard=guard)
+        negotiate(name, (r["time_limit_s"], 25))
+        return pairs.read(w(name + "_routes.txt"), info, todo, rules)
+
+    def one_by_one(board, only, keep, guard):
+        """Route what is open of these nets"""
+        for k in range(2):
+            attempt(board, "first%d" % k, k > 0, keep, only=only, limit=(r["time_limit_s"], 25), guard=guard)
+            lengths = Lengths(board)
+            if all(lengths.net(n) for n in only):   # everything is joined
+                break
+
+    def closed(board):
+        """Pads that no track can reach any more, however the others go"""
+        info = export(board, w("closed_grid"), cfg)
+        if not info["nets"]:
+            return []
+        negotiate("closed", (r["time_limit_s"], 1), iterations=1)
+        net, out = None, []
+        with open(w("closed_routes.txt")) as f:
+            for tk in map(str.split, f):
+                if tk and tk[0] == "NET":
+                    net = info["nets"][tk[1]]["name"]
+                elif tk and tk[0] == "F":
+                    x, y = info["x0"] + (int(tk[3]) + 0.5) * info["g"], info["y0"] + (int(tk[2]) + 0.5) * info["g"]
+                    layer = info["layers"][int(tk[1])]
+                    out += [p for p in board.pads if p.net == net and any(G.inside(x, y, q) or math.dist((x, y), (p.x, p.y)) < info["g"] for q in p.polys.get(layer, []))]
+        return out
+
+    def attempt(board, name, retry, keep, reserved=(), limit=(r["time_limit_s"], r["patience"]), only=None, guard=()):
         """Route what is open, then take off what breaks a rule.  -> violations"""
-        g = w(name + "_grid")
-        info = export(board, g, cfg, retry, reserved, only=selected or None)
+        if selected:
+            only = selected if only is None else selected & only
+        info = export(board, w(name + "_grid"), cfg, retry, reserved, only, guard=guard)
         if info["nets"]:
-            args = [pfr, g, w(name + "_routes.txt"), "--iters", r["iterations"], "--time", limit[0], "--patience", limit[1], "--pf", r["pf_start"],
-                    "--pf-mul", r["pf_mul"], "--pf-max", r["pf_max"], "--history", r["history"], "--via-cost", r["via_cost"],
-                    "--max-expand", r["max_expand"], "--neck", cfg["neck_mm"], "--conflicts", w(name + "_conflicts.txt")]
-            run_pfr(args + ["--greedy"] * bool(r["greedy"]) + ["--reroute-all"] * bool(r["reroute_all"]), w(name + "_pfr.log"), a.verbose)
+            negotiate(name, limit, r["via_cost"] * (5 if only and not selected else 1))
             thin.update(read_routes(board, w(name + "_routes.txt"), info))
         vio = check(board, name)
         for _ in range(6):                          # removing one item can uncover another violation
@@ -206,6 +244,18 @@ def cmd_route(a):
             _, vio = mend_spokes(kicad, new, cfg, vio, drc.summary(vio), keep)
         return new, vio
 
+    first = None
+    if not selected and (cfg["pairs"] or cfg["match"]):
+        print("pairs and equal lengths", flush=True)
+        first = pairs.route(board, cfg, one_by_one, side_by_side, check, closed)
+        if first:
+            fixed, stay = fixed | first.uids, stay | first.uids
+            print("\n".join("  " + ln for ln in first.measure(board)[1]))
+    elif not selected:
+        hint = pairs.likely(board)
+        if hint:
+            print("  these look like differential pairs; name them under \"pairs\" to have them routed side by side: "
+                  + ", ".join("%s / %s" % v for v in hint[:8]) + (" ..." if len(hint) > 8 else ""))
     for c in range(1, int(cfg["cycles"]) + 1):
         t1 = time.time()
         print("cycle %d" % c, flush=True)
@@ -258,6 +308,8 @@ def cmd_route(a):
             reroute.verify(board, selected, before)
             s.update(rerouted_nets=sorted(selected), retained_tracks_and_vias=len(before),
                      original_drc=original_drc)
+        if first:
+            s["equal"], lines = first.measure(board)
         result = root / (out.stem + "_result.json")
         result.write_text(json.dumps(s, indent=1), encoding="utf-8")
         files = [target, report]
@@ -272,6 +324,8 @@ def cmd_route(a):
         publish((path, out.parent / path.name) for path in files + [result])
     print("\n%s\n  open connections %d (was %d), routing errors %d, other errors %d, warnings %d\n  tracks %d, vias %d, %.0f s"
           % (out, s["unconnected"], base["unconnected"], s["routing_errors"], s["other_errors"], s["warnings"], s["tracks"], s["vias"], s["seconds"]))
+    if first:
+        print("\n".join("  " + ln for ln in lines))
     if necks:
         print("  thinner than asked for a short way at narrow pins: " + ", ".join(necks))
     if selected and s["other_errors"]:
